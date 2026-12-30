@@ -128,3 +128,5 @@ The experiment contains:
 The report is synthetic/numerical only. The small solver uses periodic lateral boundaries, a planar two-layer interface, and a flat top surface. Its free-surface treatment is a prototype boundary condition, not a verified high-order topographic boundary method. The 3-D conversion metrics are field-energy proxies, not calibrated modal energy fluxes. The staggered solver has not been compared against an external full-3D code or FEM package, and the material values are not specimen-calibrated.
 
 Relevant literature for the numerical method: Virieux (1986), DOI 10.1190/1.1442147; Graves (1996), DOI 10.1785/bssa0860041091; Robertsson (1996), DOI 10.1190/1.1444107.
+
+The report additionally compares the homogeneous phase-speed dispersion of the original collocated operator and the independent staggered-grid operator at identical 2.0, 1.0 and 0.5 mm spacings. The operator comparison is analytical at the discrete-symbol level; it does not imply the two complete heterogeneous wavefield solvers have already been benchmarked against an external package.
