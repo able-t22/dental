@@ -47,6 +47,13 @@ jobs:
             --seed "${{ inputs.seed }}" \
             --ray-samples "${{ inputs.samples }}" \
             --fdtd-per-class 10
+      - name: Run 3D vector-elastodynamic cross-condition study
+        run: |
+          python scripts/run_elastic_validation.py \
+            --output elastic_validation \
+            --seed "${{ inputs.seed }}" \
+            --train-per-class 4 \
+            --test-per-class 3
       - name: Run sensor-subset sensitivity analysis
         run: |
           python scripts/run_sensor_sensitivity.py \
@@ -60,5 +67,6 @@ jobs:
           path: |
             research_outputs_v2/
             independent_validation/
+            elastic_validation/
           if-no-files-found: error
           retention-days: 14
