@@ -183,14 +183,75 @@ def staggered_grid_reference_checks(
     return rows
 
 
+
+def collocated_time_step_checks(
+    grid_spacing_mm: float = 0.5,
+    wavelength_mm: float = 24.0,
+    target_3d_cfls: tuple[float, ...] = (0.4, 0.2, 0.1),
+) -> list[dict]:
+    """Isolate time-integration error using the collocated solver's plane-wave eigenmode.
+
+    Spatial spacing and the discrete spatial frequency are fixed. Only dt changes.
+    The undamped second-order recurrence is the temporal update used by ElasticWaveFDTD.
+    """
+    if grid_spacing_mm <= 0 or wavelength_mm <= 0 or not target_3d_cfls:
+        raise ValueError("Positive grid spacing, wavelength and CFL levels are required")
+    cfg = ElasticConfig()
+    dx = grid_spacing_mm * 1e-3
+    k = 2.0 * np.pi / (wavelength_mm * 1e-3)
+    cp_max = cfg.p_wave_speed_m_s
+    kh = abs(np.sin(k * dx) / dx)
+    rows = []
+    for mode, speed in (("P", cfg.p_wave_speed_m_s), ("S", cfg.s_wave_speed_m_s)):
+        omega_h = speed * kh
+        stop_time = np.pi / (2.0 * omega_h)
+        mode_rows = []
+        for target_cfl in target_3d_cfls:
+            if not (0 < target_cfl < 0.5):
+                raise ValueError("Target 3-D CFL values must lie in (0, 0.5)")
+            dt_target = target_cfl * dx / (np.sqrt(3.0) * cp_max)
+            n_steps = int(np.ceil(stop_time / dt_target))
+            dt = stop_time / n_steps
+            displacement = 1.0
+            previous = 1.0 - 0.5 * omega_h**2 * dt**2
+            for _ in range(n_steps):
+                next_value = 2.0 * displacement - previous - dt**2 * omega_h**2 * displacement
+                previous, displacement = displacement, next_value
+            discrete_omega = 2.0 / dt * np.arcsin(omega_h * dt / 2.0)
+            mode_rows.append({
+                "mode": mode,
+                "grid_spacing_mm": float(grid_spacing_mm),
+                "wavelength_mm": float(wavelength_mm),
+                "target_3d_cfl": float(target_cfl),
+                "actual_3d_cfl_using_max_p_speed": float(cp_max * dt * np.sqrt(3.0) / dx),
+                "time_steps_to_quarter_discrete_period": int(n_steps),
+                "dt_ns": float(dt * 1e9),
+                "continuum_speed_m_s": float(speed),
+                "discrete_spatial_omega_rad_s": float(omega_h),
+                "relative_temporal_phase_speed_error": abs(float(discrete_omega / omega_h - 1.0)),
+                "quarter_period_residual_amplitude": abs(float(displacement)),
+                "observed_time_error_order": None,
+            })
+        for index in range(1, len(mode_rows)):
+            previous_error = mode_rows[index - 1]["quarter_period_residual_amplitude"]
+            current_error = mode_rows[index]["quarter_period_residual_amplitude"]
+            dt_ratio = mode_rows[index - 1]["dt_ns"] / mode_rows[index]["dt_ns"]
+            mode_rows[index]["observed_time_error_order"] = float(
+                np.log(previous_error / current_error) / np.log(dt_ratio)
+            )
+        rows.extend(mode_rows)
+    return rows
+
 def run_elastic_verification(output_dir: str | Path = "elastic_verification",
                              seed: int = 2026) -> dict:
     """Run plane-wave, polarisation, and independent staggered-grid convergence checks."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     collocated = collocated_plane_wave_checks()
+    time_step = collocated_time_step_checks()
     staggered = staggered_grid_reference_checks()
     pd.DataFrame(collocated).to_csv(out / "collocated_plane_wave_checks.csv", index=False)
+    pd.DataFrame(time_step).to_csv(out / "collocated_time_step_checks.csv", index=False)
     pd.DataFrame(staggered).to_csv(out / "staggered_grid_reference_checks.csv", index=False)
 
     report = {
@@ -209,12 +270,14 @@ def run_elastic_verification(output_dir: str | Path = "elastic_verification",
             },
         },
         "collocated_3d_operator_checks": collocated,
+        "collocated_time_step_convergence": time_step,
         "independent_1d_staggered_velocity_stress_reference": staggered,
         "interpretation": [
             "Collocated operator phase speeds are compared with the exact discrete symbol and continuum P/S speeds.",
             "P and S polarisation leakage is measured on homogeneous plane waves away from boundaries.",
             "The independent staggered-grid reference solves 1-D homogeneous velocity-stress equations with periodic boundaries.",
             "Quarter-period displacement error is compared at multiple grid spacings to assess convergence.",
+            "At fixed grid spacing, the collocated second-order temporal recurrence is tested at successively smaller time steps.",
         ],
         "limitations": [
             "This is not a 3-D staggered-grid benchmark of the heterogeneous solver.",
@@ -231,6 +294,21 @@ def run_elastic_verification(output_dir: str | Path = "elastic_verification",
         ],
     }
     (out / "elastic_verification.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    fig, ax = plt.subplots(figsize=(7.5, 4.5))
+    for mode in ("P", "S"):
+        rows = [r for r in time_step if r["mode"] == mode]
+        ax.loglog([r["dt_ns"] for r in rows],
+                  [r["quarter_period_residual_amplitude"] for r in rows],
+                  "o-", label=f"{mode}-mode temporal update")
+    ax.set_xlabel("Time step (ns)")
+    ax.set_ylabel("Quarter-period residual amplitude")
+    ax.set_title("Collocated solver time-step convergence (fixed grid)")
+    ax.grid(True, which="both", alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out / "collocated_time_step_convergence.png", dpi=170)
+    plt.close(fig)
 
     for mode in ("P", "S"):
         rows = [r for r in staggered if r["mode"] == mode]
@@ -272,5 +350,6 @@ def run_elastic_verification(output_dir: str | Path = "elastic_verification",
         "s_wave_speed_m_s": report["material"]["s_wave_speed_m_s"],
         "collocated_checks": collocated,
         "staggered_reference_checks": staggered,
+        "time_step_checks": time_step,
         "limitations": report["limitations"],
     }
