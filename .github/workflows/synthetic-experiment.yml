@@ -59,6 +59,10 @@ jobs:
           python scripts/run_elastic_verification.py \
             --output elastic_verification \
             --seed "${{ inputs.seed }}"
+      - name: Run 3D staggered-grid interface and free-surface verification
+        run: |
+          python scripts/run_elastic_interface_verification.py \
+            --output elastic_interface_verification
       - name: Run sensor-subset sensitivity analysis
         run: |
           python scripts/run_sensor_sensitivity.py \
@@ -74,5 +78,6 @@ jobs:
             independent_validation/
             elastic_validation/
             elastic_verification/
+            elastic_interface_verification/
           if-no-files-found: error
           retention-days: 14
