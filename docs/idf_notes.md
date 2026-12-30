@@ -76,3 +76,13 @@ A separate experiment runner compares a reference-only model with a model traine
 - Validate on real zirconia milling signals with independent crack ground truth.
 
 Do not convert synthetic pilot metrics into measured detection accuracy or claim a physical prototype.
+
+## Added homogeneous elastic-wave verification
+
+A verification module and runner now test the elastic solver against homogeneous isotropic P/S plane waves. The 3-D collocated operator is evaluated for longitudinal displacement parallel to propagation and transverse displacement orthogonal to propagation. Its measured phase speeds are compared against the exact discrete derivative symbol and continuum material speeds; cross-polarisation leakage is recorded.
+
+A separate 1-D periodic velocity-stress staggered-grid implementation provides an independent P/S reference. Quarter-period displacement errors are measured over three grid spacings and convergence order is reported. The runner writes reproducible JSON/CSV tables and convergence plots:
+
+    python scripts/run_elastic_verification.py --output elastic_verification --seed 2026
+
+**Scope:** this is homogeneous-medium numerical verification only. The staggered solver is 1-D and does not validate the full 3-D heterogeneous solver, interface reflections, free surfaces, or P/S mode conversion. It is not a comparison against an external full-3D FEM package. The results remain synthetic/numerical, not physical zirconia milling validation.
