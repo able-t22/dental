@@ -35,7 +35,7 @@ def main() -> None:
         stock, tool = make_toolpath_stage(float(row.toolpath_progress_x_mm), base)
         result = leave_one_sensor_out_sensitivity(
             signals[int(event_id)], stock, config,
-            grid_shape=(7, 5, 3), refinement_levels=1,
+            grid_shape=(7, 5, 3), refine=True,
             exclude_center_mm=tool, exclude_radius_mm=4.0,
         )
         records.append({
