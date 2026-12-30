@@ -86,3 +86,5 @@ A separate 1-D periodic velocity-stress staggered-grid implementation provides a
     python scripts/run_elastic_verification.py --output elastic_verification --seed 2026
 
 **Scope:** this is homogeneous-medium numerical verification only. The staggered solver is 1-D and does not validate the full 3-D heterogeneous solver, interface reflections, free surfaces, or P/S mode conversion. It is not a comparison against an external full-3D FEM package. The results remain synthetic/numerical, not physical zirconia milling validation.
+
+The verification runner has also been extended with a fixed-grid time-step refinement for the collocated solver's second-order update. P/S plane-wave eigenmodes are held at fixed spatial discretisation while the target 3-D CFL is reduced from 0.4 to 0.2 to 0.1. Residual quarter-period amplitude and observed temporal convergence order are exported separately from the staggered-grid space/time refinement.
