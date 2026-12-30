@@ -36,9 +36,13 @@ def measure_normal_incidence_interface(
         raise ValueError("mode must be P or SV")
     dx = dx_mm*1e-3
     ny, nz = 4, 4
-    interface_i = nx//2
-    source_x, sigma_x = 20*dx, 5*dx
-    probe_left, probe_right = 48, interface_i+28
+    # Preserve the physical layout when refining the grid.
+    interface_i = int(round(90.0e-3/dx))
+    source_x, sigma_x = 20.0e-3, 5.0e-3
+    probe_left = int(round(48.0e-3/dx))
+    probe_right = int(round(118.0e-3/dx))
+    if nx <= max(interface_i+2,probe_right+2):
+        raise ValueError("nx is too small for the fixed physical source/interface/receiver layout")
     m1, m2 = _two_materials()
     rho1, lam1, mu1 = m1
     rho2, lam2, mu2 = m2
@@ -235,12 +239,42 @@ def measure_oblique_mode_conversion(
     }
 
 
+
+def measure_periodic_energy_stability(
+    nx: int=64, ny: int=6, nz: int=8, dx_mm: float=1.0,
+    frequency_hz: float=250.0e3, steps: int=300
+) -> dict:
+    """Track discrete kinetic+elastic energy for an unforced periodic P packet."""
+    dx=dx_mm*1e-3
+    cfg=StaggeredConfig3D(shape=(nx,ny,nz),dx_m=dx,cfl_target=0.25)
+    solver=StaggeredElasticFDTD3D(cfg)
+    solver.initialize_plane_wave_packet(
+        "P",frequency_hz,source_x_m=20.0*dx,sigma_x_m=5.0*dx,kz_mode=0
+    )
+    initial=solver.energy()
+    values=np.empty(steps,dtype=float)
+    for i in range(steps):
+        solver.step()
+        values[i]=solver.energy()
+    return {
+        "grid_shape":[nx,ny,nz],
+        "grid_spacing_mm":dx_mm,
+        "steps":steps,
+        "cfl":solver.actual_cfl,
+        "energy_max_over_initial":float(np.max(values)/(initial+1e-30)),
+        "energy_min_over_initial":float(np.min(values)/(initial+1e-30)),
+        "energy_final_over_initial":float(values[-1]/(initial+1e-30)),
+        "finite_energy_history":bool(np.isfinite(values).all()),
+        "evidence_type":"synthetic periodic homogeneous energy-stability diagnostic",
+    }
+
 def run_3d_interface_verification(output_dir="elastic_interface_verification") -> dict:
     out=Path(output_dir)
     out.mkdir(parents=True,exist_ok=True)
-    normal_p=measure_normal_incidence_interface("P")
-    normal_sv=measure_normal_incidence_interface("SV")
+    normal_p=measure_normal_incidence_interface("P",nx=360,dx_mm=0.5)
+    normal_sv=measure_normal_incidence_interface("SV",nx=360,dx_mm=0.5)
     free=measure_free_surface_sh()
+    periodic_energy=measure_periodic_energy_stability()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
     oblique_sv=measure_oblique_mode_conversion("SV",True)
@@ -269,6 +303,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "normal_incidence_P":normal_p,
         "normal_incidence_SV":normal_sv,
         "free_surface_SH":free,
+        "periodic_energy_stability":periodic_energy,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
         "oblique_SV_incident":oblique_sv,
@@ -290,6 +325,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         {"case":"normal_P",**{k:v for k,v in normal_p.items() if isinstance(v,(int,float))}},
         {"case":"normal_SV",**{k:v for k,v in normal_sv.items() if isinstance(v,(int,float))}},
         {"case":"free_surface_SH",**{k:v for k,v in free.items() if isinstance(v,(int,float))}},
+        {"case":"periodic_energy",**{k:v for k,v in periodic_energy.items() if isinstance(v,(int,float))}},
     ]
     pd.DataFrame(rows).to_csv(out/"normal_interface_free_surface_metrics.csv",index=False)
     pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
