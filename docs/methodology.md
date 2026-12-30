@@ -166,7 +166,7 @@ This allows coupled displacement components and longitudinal and shear responses
 
 ### 12.1 Material baseline
 
-The default material inputs use the room-temperature Y-TZP reference row in the NIST Ceramics Data Portal: density 6.03 g/cm³, Young's modulus 211 GPa, and Poisson's ratio 0.312. The code converts units to SI and derives Lamé parameters:
+The default material inputs use the room-temperature Y-TZP reference row in the [NIST Ceramics Data Portal](https://srdata.nist.gov/CeramicDataPortal/Elasticity/ZrO2tY): density 6.03 g/cm³, Young's modulus 211 GPa, and Poisson's ratio 0.312. The code converts units to SI and derives Lamé parameters:
 
     mu = E / (2(1+nu))
     lambda = E nu / ((1+nu)(1-2nu))
