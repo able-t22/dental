@@ -1,63 +1,99 @@
 # Computational methodology and assumptions
 
-## Study scope
+## 1. Study scope and evidence boundary
 
-This project is a **synthetic-only computational study**. It generates its own acoustic-emission-like waveforms and labels. It does not use measured zirconia milling recordings and does not claim physical experiments on a milling machine, AE sensors, micro-CT, SEM, or physical dental restorations.
+This project is a **synthetic-only computational study**. It generates acoustic-emission-like waveforms, source locations, toolpath stages and labels. It does not use measured zirconia milling recordings and does not claim physical experiments on a milling machine, AE sensors, micro-CT, SEM or dental restorations.
 
-## Proposed method
+The current acoustic model is a simplified ray/attenuation surrogate. It is not a finite-element solution of the elastic wave equation and has not been validated against an actual zirconia blank, fixture, sensor or mill.
 
-The research concept compares two source explanations for a multi-channel acoustic observation:
+## 2. Remaining-stock geometry
 
-- **Tool-contact hypothesis:** the event is explained by a source at or close to the current CNC tool-contact position.
-- **Internal-source hypothesis:** the event is better explained by a source located within the remaining solid zirconia volume.
+A voxelised rectangular stock model is updated along an illustrative single-lane pocket toolpath. At each simulated stage, voxels in the tool-removal region are marked as removed. The geometry is used to constrain candidate internal-source locations and to estimate a sampled ray/void fraction between a candidate source and each virtual sensor.
 
-The remaining-stock geometry is updated along an illustrative straight milling lane. For every stage, the synthetic forward model estimates sensor travel times and gains from source-to-sensor distance, attenuation, and a sampled ray/void interaction penalty.
+This is an educational stock-state proxy, not a production CAD/CAM stock simulator.
 
-## Forward model
+## 3. Synthetic acoustic forward model
 
-For source position (r), sensor position (s_i), wave speed (c), and sampled removed-material fraction (v_i), the illustrative arrival time is
-
-[
-	au_i = rac{|s_i-r|_2}{c} + eta v_i,
-]
-
-where (eta) is a configurable delay penalty. The gain is approximated by
+For source position (r), sensor position (s_i), wave speed (c), and sampled removed-material fraction (v_i), the travel time is approximated as
 
 [
-A_i = rac{1}{sqrt{d_i}}exp(-alpha d_i)exp(-gamma v_i).
+	au_i = rac{|s_i-r|_2}{c}+eta v_i.
 ]
 
-These equations are deliberately simple surrogate assumptions. They are not derived from a validated elastic-wave finite-element analysis of zirconia, a dental holder, or a milling machine.
+Signal amplitude is approximated by
 
-Each event waveform is a damped sinusoidal transient with class-dependent illustrative frequency/decay characteristics, sensor-specific time delay and gain, a low-frequency fixture component, and additive Gaussian noise.
+[
+A_i = d_i^{-1/2}exp(-alpha d_i)exp(-gamma v_i),
+]
 
-## Event classes
+where (d_i=|s_i-r|_2). The parameter (eta) is a delay penalty, while (alpha) and (gamma) control attenuation. All values are illustrative simulation assumptions.
 
-1. `tool_contact`: source sampled near the current tool-contact position.
-2. `internal_crack`: source sampled within the remaining solid stock and away from the tool-contact position.
-3. `chatter`: source sampled near the toolpath but with a different simulated temporal modulation.
+Each event is represented by a class-parameterised damped sinusoidal transient. Tool-contact, internal-crack and chatter classes use different illustrative frequency, decay and modulation ranges. Sensor-specific arrival delays and gains are applied, followed by fixture-like sinusoidal interference and additive Gaussian noise.
 
-These labels are assigned by the generator. They are not inferred from independent material inspection.
+## 4. Event classification
 
-## Feature extraction and ML
+Features include per-sensor RMS, peak amplitude, crest factor, dominant frequency, spectral centroid, spectral entropy and energy, plus pairwise onset-sample differences. Random Forest, Extra Trees, Histogram Gradient Boosting and scaled Logistic Regression are compared on a stratified held-out synthetic event split. An ablation compares AE-only features with AE features augmented by toolpath coordinates and simulated stock-removal progress.
 
-Each sensor channel contributes RMS, peak amplitude, crest factor, dominant frequency, spectral centroid, spectral entropy, and energy. Pairwise onset-sample differences provide coarse inter-sensor timing features. Random Forest, Extra Trees, Histogram Gradient Boosting, and scaled Logistic Regression are compared using a stratified synthetic event split. An ablation compares AE-only features against AE features augmented by toolpath coordinates and simulated stock-removal progress. Separate Extra Trees, Random Forest, and multi-output Histogram Gradient Boosting regressors estimate source coordinates for synthetic internal-crack events using signal features and toolpath context.
+The class labels come directly from the simulator. They are not verified by independent crack inspection.
 
-## Localisation and source attribution
+## 5. 3D waveform-coherence localisation
 
-A grid-search inversion compares relative arrival times predicted for candidate internal source coordinates with measured synthetic onset samples. A tool-contact-only explanation is evaluated using candidate source positions close to the current toolpath contact point. The residual comparison is a proof-of-code exercise under the generator's assumptions.
+For each candidate source location, the forward model predicts relative sensor delays. The recorded synthetic channels are shifted according to those delays and compared using normalised inter-channel waveform coherence. A median across active sensor pairs is used as the objective. The candidate location with the highest aggregate coherence is selected by a coarse-to-fine spatial search.
 
-The generator and inversion share the same propagation approximation. Consequently, low residuals or small localisation errors may reflect model consistency and should not be interpreted as independent validation or likely real-world accuracy.
+This is an inverse problem under a simplified model. The synthetic signal generator and inverse solver share important assumptions, creating an inverse-crime risk. Localisation error therefore measures internal consistency of the synthetic method, not expected real-world accuracy.
 
-## Validation boundaries
+A source-exclusion region around the milling toolpath can be applied when evaluating internal-source hypotheses. Its radius is a user-defined simulation prior; it is not a validated physical crack-distance threshold.
 
-- All signals, labels, geometries, and source coordinates used for training/evaluation are synthetic.
+## 6. Dual-hypothesis source attribution
+
+The tool-contact hypothesis evaluates coherence for candidate source points close to the current tool-contact position. The internal-source hypothesis evaluates coherence at the estimated subsurface source position. The difference between these scores is compared with a fixed ambiguity threshold.
+
+The score margin is not a calibrated probability. The system can return an ambiguous decision when the hypotheses are insufficiently separated. The internal source position supplied to this comparison is itself estimated by the synthetic inversion.
+
+## 7. Temporal source attribution
+
+For a sequence of source estimates (z_t) and toolpath positions (p_t), two models are compared:
+
+- Tool-contact model: (z_t-p_t) remains near a constant spatial offset, with heavy-tailed residuals.
+- Internal-source model: successive (z_t) positions follow a slowly evolving random walk, with heavy-tailed innovations.
+
+Student-t log scores are normalised for a model-relative score comparison. A Kalman random-walk smoother provides a smoothed trajectory and local covariance-based spread. Normalised scores are not calibrated posterior probabilities unless their likelihood assumptions are empirically calibrated.
+
+## 8. Sensor-subset sensitivity
+
+The optional leave-one-sensor-out diagnostic repeats the waveform-coherence inversion after omitting each virtual sensor while retaining at least four sensors. The coordinate spread, covariance of estimates, and distances from the full-array estimate are reported.
+
+This is a sensor-leverage sensitivity diagnostic only. It is not a calibrated confidence interval or a guarantee of spatial uncertainty coverage.
+
+Run it after generating a synthetic dataset:
+
+```bash
+python scripts/run_sensor_sensitivity.py --input research_outputs_v2 --events 3
+```
+
+## 9. Robustness studies
+
+The v2 experiment includes synthetic perturbations for:
+- wave-speed mismatch,
+- increased additive noise,
+- increased attenuation,
+- one virtual sensor omitted,
+- stale versus updated stock geometry,
+- trajectory observation noise,
+- internal-source trajectory drift.
+
+The localisation perturbations modify the synthetic forward generator or the inverse configuration. The trajectory-noise sweep directly generates source trajectories with injected coordinate noise and is not a model of measured AE-derived tracks.
+
+Mean, median and 90th-percentile localisation errors are retained to expose outliers.
+
+## 10. Validation boundaries and next technical work
+
+- All signals, labels, geometries and source coordinates are synthetic.
 - No experimental noise distribution has been measured for the intended dental milling system.
-- The geometry update is a simple voxelised single-lane pocket, not a production CAD/CAM stock simulator.
-- The acoustic forward model does not solve the elastic wave equation and omits anisotropy, mode conversion, complex boundaries, couplant effects, tool/holder transfer functions, and sensor response calibration.
-- The localisation grid is coarse and computationally simple.
-- Results do not establish patent novelty, inventive step, safety, clinical utility, industrial performance, or freedom to operate.
+- The geometry update is a voxelised single-lane pocket, not a production CAD/CAM simulator.
+- The acoustic model omits elastic wave modes, anisotropy, mode conversion, realistic boundaries, couplant effects, sensor response, holder transfer functions, and calibrated material microstructure.
+- The forward generator and inverse model share assumptions; independent forward-model validation is required to reduce inverse-crime risk.
+- Sensor-subset spread and model score margins are diagnostics, not calibrated confidence or probability.
+- Results do not establish patent novelty, inventive step, safety, clinical utility, industrial performance or freedom to operate.
 
-## Reproducibility
-
-Use a fixed seed and retain `experiment_summary.json`, `classifier_metrics.json`, `localisation_results.json`, and `synthetic_event_metadata.csv` alongside plots. The summary explicitly records that the dataset is synthetic-only.
+A credible next scientific validation stage would replace the ray surrogate with a validated 3D elastic-wave FEM or measured Green's-function model, then compare against actual zirconia milling signals and independently confirmed crack ground truth.
