@@ -366,3 +366,13 @@ Deepwave is a third-party, independently maintained solver, so this gives a mean
 Still outstanding are external 3-D oblique P/SV mode-conversion trace decomposition against Zoeppritz predictions, a curved/topographic milled cavity benchmark, actual remaining-stock geometry, heterogeneous grain-scale zirconia, and physical sensor/fixture coupling. All reported cases remain synthetic numerical experiments.
 
 Reference: Deepwave project and elastic API documentation, version 0.1.1 (MIT-licensed; PyPI release 2026-12-11). Its documentation identifies the elastic propagator as a stable API and describes staggered velocity-stress outputs, C-PML and vacuum-based free surfaces.
+
+### 15.4 Matched initial-wavefield receiver-trace comparison
+
+A third experiment constructs a single two-layer model and initial P or SV packet in the in-repository staggered solver, exports all nine staggered velocity/stress fields, and passes those exact arrays and the transposed material fields into Deepwave's `initial_state` interface. Both solvers then advance the same nominal initial-value problem and record the relevant velocity component at receivers on each side of the interface. P and SV runs are long enough for the slower SV packet to reach the downstream receiver.
+
+Metrics are evaluated in a predicted first-arrival gate for each mode/receiver, not over the full record. The JSON/CSV outputs give relative L2 error, zero-lag correlation, best correlation over a bounded integer-sample lag, each solver's timestep/CFL information, and an explicit agreement status. The status is diagnostic only: mismatches are retained and mean that the in-repository staggered scheme has **not** yet been shown to reproduce the independent solver at the receiver.
+
+The free-surface test uses a 31-by-31 finite x-force aperture to reduce lateral diffraction compared with a small point-like patch. Even this is a finite-aperture packet, not an infinite plane wave; the reflection ratio is therefore reported as measured, alongside the ideal unit-magnitude SH coefficient, and is not forced to equal one.
+
+These cross-checks are still limited to idealised planar interfaces and flat surfaces. They do not validate the original displacement-grid solver against an external model on a realistic 3-D dental milling stock geometry, nor do they model fracture-generated AE, anisotropic zirconia, sensors, the fixture, or microstructure. Any mismatch is a result to investigate before advancing a validation claim.
