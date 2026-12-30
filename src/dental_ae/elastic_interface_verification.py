@@ -284,11 +284,17 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     mode_conversion=[
         {"incident":"P","converted":"SV",
          "interface_proxy":oblique_p["converted_mode_fraction_of_div_curl_proxy"],
-         "homogeneous_control_proxy":oblique_p_control["converted_mode_fraction_of_div_curl_proxy"]},
+         "homogeneous_control_proxy":oblique_p_control["converted_mode_fraction_of_div_curl_proxy"],
+         "interface_to_control_ratio":oblique_p["converted_mode_fraction_of_div_curl_proxy"]/
+             max(oblique_p_control["converted_mode_fraction_of_div_curl_proxy"],1e-30)},
         {"incident":"SV","converted":"P",
          "interface_proxy":oblique_sv["converted_mode_fraction_of_div_curl_proxy"],
-         "homogeneous_control_proxy":oblique_sv_control["converted_mode_fraction_of_div_curl_proxy"]},
+         "homogeneous_control_proxy":oblique_sv_control["converted_mode_fraction_of_div_curl_proxy"],
+         "interface_to_control_ratio":oblique_sv["converted_mode_fraction_of_div_curl_proxy"]/
+             max(oblique_sv_control["converted_mode_fraction_of_div_curl_proxy"],1e-30)},
     ]
+    if any(row["interface_to_control_ratio"] <= 1.2 for row in mode_conversion):
+        raise AssertionError("Oblique two-material case did not separate from its homogeneous conversion control")
     # Analytic traction-continuity reference for the same two material parameter sets.
     omega=2*np.pi*500.0e3
     kz=2*np.pi/(24.0e-3)
