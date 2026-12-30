@@ -57,7 +57,8 @@ def run_deepwave_interface_reference(
     source_span=range(cy-7,cy+8)
     source_depth=cz
     source_coords=np.asarray(
-        [[source_depth,y,source_x] for y in source_span],dtype=np.int64
+        [[z,y,source_x] for z in range(cz-7,cz+8) for y in source_span],
+        dtype=np.int64
     )
     receiver_coords=np.asarray(
         [[cz,cy,receiver_left_x],[cz,cy,receiver_right_x]],dtype=np.int64
@@ -165,7 +166,7 @@ def run_deepwave_interface_reference(
         "time_steps":nt,
         "finite_difference_accuracy":accuracy,
         "pml_width_cells":pml_width,
-        "source_description":"15-point planar x-force array, normal-incidence narrow-band packet",
+        "source_description":"15-by-15 planar x-force array, normal-incidence narrow-band packet",
         "source_grid_index_zyx":[source_depth,cy,source_x],
         "interface_x_index":interface_x,
         "receiver_indices_zyx":receiver_coords.tolist(),
