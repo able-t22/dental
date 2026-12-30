@@ -83,3 +83,17 @@ The scripts accept fixed random seeds and export JSON/CSV summaries and figures.
 ## Responsible interpretation
 
 Do not describe synthetic metrics as actual milling experiments, measured acoustic emissions, validated crack detection, or physical prototype results. The next scientific step beyond this computational concept is an independently validated elastic-wave forward model and experiments using real zirconia specimens with independently confirmed crack ground truth.
+
+## 3D vector-elastodynamic research prototype
+
+A new source module, src/dental_ae/elastic_fdtd.py, adds a coarse 3D, three-component displacement-wave model using an isotropic Navier-Cauchy constitutive relation. It derives nominal longitudinal (P) and shear (S) speeds from configurable density, Young's modulus and Poisson's ratio. The default reference is a room-temperature Y-TZP parameter set from the NIST Ceramics Data Portal (density 6.03 g/cm³, E=211 GPa, nu=0.312); the speeds are calculated from isotropic equations, not measured on the target blank.
+
+The internal-crack source is a simplified tensile moment-tensor excitation with a configurable crack-plane normal, allowing the generated displacement polarisation to change with source orientation. Contact and chatter use separate directional source and temporal pulse surrogates. Data are recorded as five virtual sensors × three displacement components × time samples.
+
+Run the multi-domain synthetic validation:
+
+    python scripts/run_elastic_validation.py --train-per-class 4 --test-per-class 3 --seed 2026 --output elastic_validation
+
+The study compares a model trained only on reference 3Y-TZP conditions against one trained across reference, material-shifted and geometry-shifted synthetic domains. It reports classification macro-F1, 3D source localisation error, and empirical coverage of tree-ensemble quantile ranges. Tree spread is a heuristic diagnostic, not calibrated uncertainty.
+
+**Model boundary:** this is an early collocated-grid elastodynamic prototype. It has not been verified against analytical P/S arrival benchmarks, grid-convergence tests or an independent staggered-grid/FEM solver. Interfaces use a highly damped, low-impedance solid proxy for removed stock—not air or a traction-free surface. Fixture and sensor coupling are not calibrated. This is synthetic computational work only; it is not physical zirconia milling validation.
