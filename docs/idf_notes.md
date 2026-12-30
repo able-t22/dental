@@ -57,3 +57,22 @@ Do not describe these results as physical crack detection, real milling validati
 - Validate localisation error, false alarms, ambiguity handling, sensor-dropout tolerance and temporal tracking on held-out physical specimens.
 
 This is technical draft material, not legal advice or a patentability opinion.
+
+## Added 3D elastic-wave computational prototype
+
+A research prototype now advances a three-component displacement field under an isotropic Navier-Cauchy equation. It derives nominal P/S speeds from a configurable room-temperature Y-TZP reference set (NIST: density 6.03 g/cm³, Young's modulus 211 GPa, Poisson's ratio 0.312). A simplified tensile moment-tensor source uses a crack-plane normal to vary synthetic radiation/polarisation; contact and chatter have distinct source families.
+
+A separate experiment runner compares a reference-only model with a model trained across independently generated material and geometry domains. It reports event macro-F1, crack-source coordinate error, and heuristic tree-spread coverage diagnostics.
+
+**New evidence boundary:** this is a collocated-grid computational prototype, not a verified elastic FDTD/FEM solver. Removed stock is a strongly damped low-impedance solid proxy, not air or a traction-free cavity. Material parameters are literature reference values, not measurements of the target dental blank. Crack excitation is not fracture-mechanics derived or experimentally calibrated. Tree-spread intervals are not calibrated uncertainty. All data remain synthetic.
+
+## Updated open technical work
+
+- Verify P/S arrival times, polarisation and energy behaviour in homogeneous analytic benchmarks.
+- Demonstrate grid and time-step convergence.
+- Compare against an independent staggered-grid elastic solver or finite-element model.
+- Improve traction/free-surface handling at milled boundaries.
+- Calibrate exact blank, fixture, couplant and AE sensor properties.
+- Validate on real zirconia milling signals with independent crack ground truth.
+
+Do not convert synthetic pilot metrics into measured detection accuracy or claim a physical prototype.
