@@ -25,6 +25,9 @@ The intended technical objective is to reduce confusion between tool-contact aco
 - Kalman random-walk smoothing for estimated internal-source tracks.
 - Synthetic robustness sweeps for noise, attenuation, wave-speed mismatch, sensor dropout, stale geometry and trajectory noise/drift.
 - Optional leave-one-sensor-out sensitivity spread.
+- Independent 3D heterogeneous scalar-acoustic FDTD forward model.
+- Cross-forward-model evaluation of ray-trained event classification and 3D coordinate regression under noise, wave-speed and heterogeneity shifts.
+- Optional ray-inverse-on-FDTD waveform mismatch stress test.
 
 ## Evidence presentation
 
@@ -34,18 +37,20 @@ Do not describe these results as physical crack detection, real milling validati
 
 ## Current limitations
 
-1. The acoustic forward model is a simplified ray/attenuation surrogate, not a validated elastic-wave FEM solver.
+1. The original acoustic forward model is a simplified ray/attenuation surrogate. A separate scalar-acoustic FDTD surrogate is now included, but it is not a validated elastic-wave FEM solver.
 2. Wave speed and attenuation are uniform illustrative values; zirconia microstructure, phase composition, anisotropy, porosity, temperature and residual stress are not calibrated.
 3. The stock-removal model is a simple voxelised lane rather than production CAM stock simulation.
 4. Synthetic wavelets do not reproduce measured AE source physics in dental zirconia.
 5. Forward and inverse models share propagation assumptions, so inverse-crime risk remains.
 6. The internal-source exclusion zone is a simulation prior, not a physical threshold.
 7. Sequence robustness uses idealised trajectories with injected coordinate noise, not AE-derived measured trajectories.
-8. No physical milling, sensor acquisition, micro-CT/SEM validation or hardware prototype has been performed.
+8. The independent FDTD solver uses coarse voxels, assumed fixture/void properties and a scalar wave equation; it does not solve the vector elastic wave equations or fracture mechanics.
+9. Cross-model tests show a synthetic domain gap and use relatively small FDTD test sets; their metrics are preliminary and not physical performance estimates.
+10. No physical milling, sensor acquisition, micro-CT/SEM validation or hardware prototype has been performed.
 
 ## Proposed next validation steps (not yet performed)
 
-- Validate the acoustic forward model using a 3D elastic-wave FEM or measured transfer functions.
+- Upgrade the scalar FDTD surrogate to a validated 3D elastic-wave FEM or measured transfer functions.
 - Test independent generator and inverse-model assumptions.
 - Calibrate material and sensor parameters for the intended zirconia compositions, stock states, holder and sensor placement.
 - Perform real zirconia milling experiments with independently verified crack ground truth.
