@@ -430,6 +430,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
             out=deepwave.elastic(
                 lamb_t,mu_t,buoyancy_t,dx,cfg.dt_s,
                 initial_state=tensor_state,
+                nt=steps+1,
                 accuracy=accuracy,
                 pml_width=8,
                 max_vel=solver.max_cp,
