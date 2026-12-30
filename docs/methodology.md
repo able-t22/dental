@@ -256,3 +256,13 @@ The tests verify homogeneous plane-wave behaviour and the expected convergence t
 - real sensor coupling, attenuation or measured zirconia crack source signatures.
 
 The next step is a controlled full-3D comparison against a trusted staggered-grid elastic FDTD or finite-element model with matched geometry and material data, followed by interface reflection/mode-conversion tests. The current verification is numerical only and does not constitute physical validation.
+
+### 13.3 Fixed-grid time-step convergence
+
+A separate temporal refinement check holds the collocated grid spacing fixed at 0.5 mm and uses the spatially discrete plane-wave frequency for each P/S mode. It applies the same undamped second-order recurrence used by the 3-D solver:
+
+    u[n+1] = 2 u[n] - u[n-1] - dt^2 omega_h^2 u[n]
+
+The test reduces the target 3-D CFL from 0.4 to 0.2 to 0.1 while holding the spatial operator/eigenfrequency constant. It measures residual displacement at one quarter of the spatially discrete period and reports observed time-error order. This isolates time-integration error from spatial dispersion.
+
+The additional output is `collocated_time_step_checks.csv`, with a corresponding `collocated_time_step_convergence.png` plot. This is a single homogeneous eigenmode verification, not a substitute for time-step stability/energy checks in a heterogeneous 3-D domain.
