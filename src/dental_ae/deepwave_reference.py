@@ -332,12 +332,14 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
     outdir.mkdir(parents=True,exist_ok=True)
     interface=run_deepwave_interface_reference(outdir,**kwargs)
     surface=run_deepwave_free_surface_reference(outdir,**kwargs)
+    matched=compare_staggered_solver_wavefields_with_deepwave(outdir)
     report={
         "evidence_type":"synthetic external full-3D staggered-grid elastic reference suite",
         "third_party_solver":"Deepwave",
         "version":interface["external_solver_version"],
         "normal_incidence_interface":interface,
         "traction_free_SH_surface":surface,
+        "matched_in_repo_solver_wavefield_comparison":matched,
         "limitations":[
             "Independent external solver comparison is restricted to the specified planar two-layer and flat-surface cases.",
             "No external-model comparison for irregular dental milling geometry or crack-source fracture physics has yet been performed.",
@@ -348,4 +350,171 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
     (outdir/"deepwave_reference_suite.json").write_text(
         json.dumps(report,indent=2),encoding="utf-8"
     )
+    return report
+
+
+def compare_staggered_solver_wavefields_with_deepwave(
+    output_dir="deepwave_reference",
+    nx: int=160,
+    ny: int=32,
+    nz: int=32,
+    dx_mm: float=0.5,
+    steps: int=900,
+    accuracy: int=2,
+) -> dict:
+    """Compare matched initial P/SV wavefields in the in-repo and Deepwave 3-D solvers."""
+    try:
+        import torch
+        import deepwave
+    except ImportError as exc:
+        raise RuntimeError("This matched solver comparison requires PyTorch and Deepwave.") from exc
+
+    from .staggered_elastic_reference import (
+        StaggeredConfig3D,StaggeredElasticFDTD3D
+    )
+    torch.set_num_threads(max(1,min(4,torch.get_num_threads())))
+    device=torch.device("cpu")
+    dx=dx_mm*1e-3
+    m1,m2=_materials()
+    rho1,lam1,mu1=m1
+    cfg=StaggeredConfig3D(
+        shape=(nx,ny,nz),dx_m=dx,density_kg_m3=rho1,
+        young_modulus_pa=211e9,poisson_ratio=0.312,cfl_target=0.20
+    )
+    interface_index=80
+    source_x=20*dx
+    sigma_x=5*dx
+    receiver_indices=[65,95]
+    receiver_y,receiver_z=ny//2,nz//2
+    frequency=300.0e3
+    result_rows=[]
+
+    for mode in ("P","SV"):
+        solver=StaggeredElasticFDTD3D(cfg)
+        solver.set_two_layer_x(interface_index,m1,m2)
+        initial=solver.initialize_plane_wave_packet(
+            mode,frequency,source_x,sigma_x,kz_mode=0,amplitude_m=1.0e-9
+        )
+        # Preserve the exact staggered initial state and transpose [x,y,z] -> [z,y,x].
+        initial_state={
+            "vx_0":solver.vx.transpose(2,1,0).copy(),
+            "vy_0":solver.vy.transpose(2,1,0).copy(),
+            "vz_0":solver.vz.transpose(2,1,0).copy(),
+            "sigmaxx_0":solver.sxx.transpose(2,1,0).copy(),
+            "sigmayy_0":solver.syy.transpose(2,1,0).copy(),
+            "sigmazz_0":solver.szz.transpose(2,1,0).copy(),
+            "sigmaxy_0":solver.sxy.transpose(2,1,0).copy(),
+            "sigmaxz_0":solver.sxz.transpose(2,1,0).copy(),
+            "sigmayz_0":solver.syz.transpose(2,1,0).copy(),
+        }
+        material_lam=solver.lam.transpose(2,1,0).copy()
+        material_mu=solver.mu.transpose(2,1,0).copy()
+        material_buoyancy=(1.0/solver.rho).transpose(2,1,0).copy()
+        tensor_state={
+            name:torch.as_tensor(value[None,:,:,:],dtype=torch.float32,device=device)
+            for name,value in initial_state.items()
+        }
+        lamb_t=torch.as_tensor(material_lam,dtype=torch.float32,device=device)
+        mu_t=torch.as_tensor(material_mu,dtype=torch.float32,device=device)
+        buoyancy_t=torch.as_tensor(material_buoyancy,dtype=torch.float32,device=device)
+        coords=np.asarray(
+            [[receiver_z,receiver_y,index] for index in receiver_indices],
+            dtype=np.int64
+        )
+        loc=torch.as_tensor(coords[None,:,:],dtype=torch.long,device=device)
+        channel="x" if mode=="P" else "z"
+        kwargs={
+            f"receiver_locations_{channel}":loc
+        }
+        with torch.no_grad():
+            out=deepwave.elastic(
+                lamb_t,mu_t,buoyancy_t,dx,cfg.dt_s,
+                initial_state=tensor_state,
+                accuracy=accuracy,
+                pml_width=8,
+                max_vel=solver.max_cp,
+                courant_number=cfg.cfl_target,
+                backend="auto",
+                check_output_finite=True,
+                **kwargs
+            )
+        deepwave_trace=getattr(out,f"receiver_amplitudes_{channel}").detach().cpu().numpy()[0]
+        local_trace=np.empty((2,steps),dtype=float)
+        for n in range(steps):
+            solver.step()
+            if mode=="P":
+                field=solver.vx
+            else:
+                field=solver.vz
+            local_trace[:,n]=[
+                field[index,receiver_y,receiver_z] for index in receiver_indices
+            ]
+        # Deepwave includes the supplied initial half-step as its first receiver sample.
+        deepwave_aligned=deepwave_trace[:,1:steps+1]
+        for j,index in enumerate(receiver_indices):
+            a=local_trace[j]
+            b=deepwave_aligned[j]
+            denom=np.linalg.norm(a)+1e-30
+            relative_l2=float(np.linalg.norm(a-b)/denom)
+            corr=float(np.corrcoef(a,b)[0,1]) if np.std(a)>0 and np.std(b)>0 else 0.0
+            lag=np.arange(-4,5)
+            overlaps=[]
+            for shift in lag:
+                if shift<0:
+                    aa,bb=a[-shift:],b[:len(b)+shift]
+                elif shift>0:
+                    aa,bb=a[:len(a)-shift],b[shift:]
+                else:
+                    aa,bb=a,b
+                overlaps.append(float(np.corrcoef(aa,bb)[0,1]))
+            best_idx=int(np.nanargmax(overlaps))
+            result_rows.append({
+                "mode":mode,
+                "receiver_x_index":index,
+                "receiver_x_mm":index*dx_mm,
+                "relative_l2_error_unshifted":relative_l2,
+                "correlation_unshifted":corr,
+                "best_integer_lag_samples":int(lag[best_idx]),
+                "correlation_best_lag":float(overlaps[best_idx]),
+                "deepwave_step_ratio":int(out.info.step_ratio),
+                "deepwave_internal_dt_ns":float(out.info.internal_dt*1e9),
+                "in_repo_dt_ns":float(cfg.dt_s*1e9),
+                "in_repo_cfl":float(solver.actual_cfl),
+                "deepwave_max_vel_m_s":float(out.info.max_vel),
+                "mode_initialization":initial,
+            })
+        outdir=Path(output_dir)
+        outdir.mkdir(parents=True,exist_ok=True)
+        pd.DataFrame({
+            "time_us":np.arange(steps)*cfg.dt_s*1e6,
+            "in_repo_left":local_trace[0],
+            "deepwave_left":deepwave_aligned[0],
+            "in_repo_right":local_trace[1],
+            "deepwave_right":deepwave_aligned[1],
+        }).to_csv(outdir/f"deepwave_matched_{mode.lower()}_traces.csv",index=False)
+
+    report={
+        "evidence_type":"matched initial-wavefield comparison of two independent-in-implementation 3-D staggered elastic solvers",
+        "external_solver":"Deepwave elastic() 3-D staggered velocity-stress",
+        "external_solver_version":getattr(deepwave,"__version__","unknown"),
+        "grid_shape_xyz":[nx,ny,nz],
+        "grid_spacing_mm":dx_mm,
+        "interface_index_x":interface_index,
+        "receiver_indices_x":receiver_indices,
+        "steps":steps,
+        "mode_comparisons":result_rows,
+        "interpretation_limitations":[
+            "The external solver receives the same discretely initialized wavefield and same material arrays as the in-repository staggered solver.",
+            "Deepwave uses PML boundaries while the in-repository solver has periodic boundaries; the chosen time window is before x-boundary wraparound, and the wavefield is uniform across y/z.",
+            "The current local solver is second-order in space; Deepwave is called with second-order accuracy for closer stencil matching.",
+            "The receiver traces use a staggered half-time convention; the initial Deepwave sample is removed before comparison.",
+            "This tests matched linear elastic propagation for normal-incidence P and SV waves across a planar two-material interface, not irregular milled boundaries or crack-source radiation.",
+            "No physical specimen or sensor measurements are involved."
+        ],
+    }
+    outdir=Path(output_dir)
+    (outdir/"deepwave_matched_wavefield_comparison.json").write_text(
+        json.dumps(report,indent=2),encoding="utf-8"
+    )
+    pd.DataFrame(result_rows).to_csv(outdir/"deepwave_matched_wavefield_metrics.csv",index=False)
     return report
