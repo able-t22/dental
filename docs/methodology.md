@@ -208,3 +208,51 @@ The present solver is a collocated-grid, explicit finite-difference prototype. T
 6. Physical zirconia milling experiments with independently verified crack ground truth.
 
 No real specimen, sensor, milling machine, micro-CT or SEM result is represented here. All current plots and metrics are synthetic-only computational results.
+
+## 13. Homogeneous P/S verification and independent staggered-grid reference
+
+Run the verification suite:
+
+    python scripts/run_elastic_verification.py --output elastic_verification --seed 2026
+
+### 13.1 3-D collocated plane-wave operator check
+
+The heterogeneous fields are replaced by constant isotropic Y-TZP reference properties and zero damping. For a plane wave travelling along x with wavenumber k, the test evaluates the actual 3-D collocated stress-divergence operator on:
+- a longitudinal P mode, with displacement parallel to x;
+- a transverse S mode, with displacement parallel to y.
+
+For the current composition of centred first derivatives, the expected discrete wavenumber is:
+
+    k_h = sin(k*dx)/dx
+
+and the discrete phase speed is:
+
+    c_h = c * sin(k*dx)/(k*dx)
+
+The measured Rayleigh quotient of the numerical acceleration operator is compared with this discrete symbol and with the continuum P/S speeds. Cross-polarisation leakage is also measured away from the outer grid boundary. A 20 mm plane-wave travel-time estimate is exported using the measured operator phase speed. This is an operator/dispersion check; it is not a source-triggered first-arrival measurement.
+
+### 13.2 Independent 1-D staggered velocity-stress reference
+
+A second implementation uses a separate periodic 1-D first-order velocity-stress formulation. Stress is placed at integer grid nodes and velocity at half nodes, with the conventional leapfrog time staggering. P and S modes use their corresponding isotropic moduli:
+
+    M_P = lambda + 2*mu
+    M_S = mu
+
+The reference tests a plane wave over one quarter period, when the exact continuum displacement is zero, and measures the numerical residual displacement. It repeats the test at 1.0, 0.5 and 0.25 mm and estimates the observed convergence order. The staggered velocity-stress formulation is a standard elastic-wave numerical approach; the current reference is a compact 1-D implementation for verification rather than a full 3-D production solver.
+
+The script writes:
+- `collocated_plane_wave_checks.csv`: P/S speed, discrete-symbol error, polarisation leakage and 20 mm travel-time comparisons;
+- `staggered_grid_reference_checks.csv`: CFL, phase-speed and quarter-period displacement errors;
+- `elastic_verification.json`: parameters, results and verification limits;
+- convergence PNG plots for collocated and staggered P/S modes.
+
+### 13.3 What this verification does not establish
+
+The tests verify homogeneous plane-wave behaviour and the expected convergence trend of the independent 1-D reference. They do not yet show that the complete 3-D heterogeneous model correctly handles:
+- P-to-S and S-to-P mode conversion at zirconia/fixture/void interfaces;
+- traction-free milled boundaries or internal crack faces;
+- reflection/transmission coefficients at material discontinuities;
+- stable energy behaviour in a heterogeneous 3-D domain;
+- real sensor coupling, attenuation or measured zirconia crack source signatures.
+
+The next step is a controlled full-3D comparison against a trusted staggered-grid elastic FDTD or finite-element model with matched geometry and material data, followed by interface reflection/mode-conversion tests. The current verification is numerical only and does not constitute physical validation.
