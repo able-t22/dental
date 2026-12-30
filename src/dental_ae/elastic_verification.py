@@ -95,6 +95,23 @@ def collocated_plane_wave_checks(
                 "analytic_travel_time_20mm_us": float(20e-3 / continuum_speed * 1e6),
                 "operator_travel_time_20mm_us": float(20e-3 / phase_speed * 1e6),
             })
+    for mode in ("P", "S"):
+        mode_rows = sorted(
+            [row for row in rows if row["mode"] == mode],
+            key=lambda row: row["grid_spacing_mm"],
+            reverse=True,
+        )
+        for index, row in enumerate(mode_rows):
+            row["observed_spatial_error_order"] = None
+            if index > 0:
+                previous = mode_rows[index - 1]
+                error_ratio = previous["relative_error_vs_continuum"] / max(
+                    row["relative_error_vs_continuum"], 1e-30
+                )
+                spacing_ratio = previous["grid_spacing_mm"] / row["grid_spacing_mm"]
+                row["observed_spatial_error_order"] = float(
+                    np.log(error_ratio) / np.log(spacing_ratio)
+                )
     return rows
 
 
