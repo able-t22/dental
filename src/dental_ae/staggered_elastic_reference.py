@@ -204,6 +204,8 @@ class StaggeredElasticFDTD3D:
         self.mu_xz = 4.0/(inv+np.roll(inv,1,0)+np.roll(inv,1,2)+np.roll(np.roll(inv,1,0),1,2))
         self.mu_yz = 4.0/(inv+np.roll(inv,1,1)+np.roll(inv,1,2)+np.roll(np.roll(inv,1,1),1,2))
         self.max_cp = float(np.sqrt(np.max((self.lam+2*self.mu)/self.rho)))
+        # Recompute dt after each material assignment so the fastest layer sets stability.
+        self.dt = self.cfg.cfl_target*self.dx/(np.sqrt(3.0)*self.max_cp)
         self.actual_cfl = self.max_cp*self.dt*np.sqrt(3.0)/self.dx
         if self.actual_cfl >= 0.5:
             raise ValueError("Configured time step exceeds the conservative CFL guard")
