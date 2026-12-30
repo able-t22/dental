@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from .elastic_verification import collocated_plane_wave_checks
 from .staggered_elastic_reference import (
     StaggeredConfig3D,
     StaggeredElasticFDTD3D,
@@ -24,6 +25,94 @@ def _two_materials():
     m2 = isotropic_material(1.12*6030.0, 0.72*211.0e9, 0.285)
     return m1, m2
 
+
+
+def staggered_3d_operator_checks(
+    grid_spacings_mm: tuple[float,...]=(2.0,1.0,0.5),
+    wavelength_mm: float=24.0
+) -> list[dict]:
+    """Measure the 3-D staggered momentum operator's homogeneous P/S phase speeds."""
+    if wavelength_mm<=0 or not grid_spacings_mm:
+        raise ValueError("A positive wavelength and grid spacings are required")
+    rows=[]
+    for dx_mm in grid_spacings_mm:
+        dx=dx_mm*1e-3
+        nx=max(8,int(round(48e-3/dx)))
+        cfg=StaggeredConfig3D(shape=(nx,4,4),dx_m=dx,cfl_target=0.25)
+        solver=StaggeredElasticFDTD3D(cfg)
+        k=2*np.pi/(wavelength_mm*1e-3)
+        kh=2*np.sin(0.5*k*dx)/dx
+        xc=(np.arange(nx)+0.5)*dx
+        xf=np.arange(nx)*dx
+        modes=[
+            ("P",cfg.cp_m_s,lambda_:None),
+            ("S",cfg.cs_m_s,lambda_:None)
+        ]
+        for mode,speed,_ in modes:
+            if mode=="P":
+                wave=np.cos(k*xc)
+                solver.sxx[:]=((cfg.lambda_pa+2*cfg.mu_pa)*kh*wave)[:,None,None]
+                solver.syy[:]=(cfg.lambda_pa*kh*wave)[:,None,None]
+                solver.szz[:]=(cfg.lambda_pa*kh*wave)[:,None,None]
+                accel=(solver.sxx-np.roll(solver.sxx,1,axis=0))/(dx*solver.rho_x)
+                basis=np.sin(k*xf)[:,None,None]
+            else:
+                wave=np.cos(k*xf)
+                solver.sxy[:]=(cfg.mu_pa*kh*wave)[:,None,None]
+                accel=(solver.sxy-np.roll(solver.sxy,1,axis=0))/(dx*solver.rho_y)
+                basis=np.sin(k*xc)[:,None,None]
+            omega_sq=-float(np.sum(basis*accel)/(np.sum(basis*basis)+1e-30))
+            if omega_sq<=0:
+                raise AssertionError(f"{mode} staggered operator produced non-positive omega squared")
+            measured=float(np.sqrt(omega_sq)/k)
+            expected=float(speed*kh/k)
+            rows.append({
+                "mode":mode,
+                "grid_spacing_mm":float(dx_mm),
+                "wavelength_mm":float(wavelength_mm),
+                "continuum_speed_m_s":float(speed),
+                "measured_staggered_operator_speed_m_s":measured,
+                "expected_staggered_discrete_speed_m_s":expected,
+                "relative_error_vs_continuum":abs(measured/speed-1.0),
+                "relative_error_vs_staggered_symbol":abs(measured/expected-1.0),
+            })
+    for mode in ("P","S"):
+        mr=sorted([r for r in rows if r["mode"]==mode],
+                  key=lambda x:x["grid_spacing_mm"],reverse=True)
+        for i,row in enumerate(mr):
+            row["observed_spatial_error_order"]=None
+            if i>0:
+                prev=mr[i-1]
+                row["observed_spatial_error_order"]=float(
+                    np.log(prev["relative_error_vs_continuum"]/
+                           max(row["relative_error_vs_continuum"],1e-30))/
+                    np.log(prev["grid_spacing_mm"]/row["grid_spacing_mm"])
+                )
+    return rows
+
+
+def compare_collocated_and_staggered_operators(
+    grid_spacings_mm: tuple[float,...]=(2.0,1.0,0.5),
+    wavelength_mm: float=24.0
+) -> list[dict]:
+    collocated=collocated_plane_wave_checks(grid_spacings_mm,wavelength_mm)
+    staggered=staggered_3d_operator_checks(grid_spacings_mm,wavelength_mm)
+    output=[]
+    for c in collocated:
+        s=next(r for r in staggered if r["mode"]==c["mode"]
+               and r["grid_spacing_mm"]==c["grid_spacing_mm"])
+        output.append({
+            "mode":c["mode"],
+            "grid_spacing_mm":c["grid_spacing_mm"],
+            "continuum_speed_m_s":c["continuum_speed_m_s"],
+            "collocated_phase_speed_m_s":c["measured_operator_phase_speed_m_s"],
+            "staggered_phase_speed_m_s":s["measured_staggered_operator_speed_m_s"],
+            "collocated_relative_error":c["relative_error_vs_continuum"],
+            "staggered_relative_error":s["relative_error_vs_continuum"],
+            "collocated_vs_symbol_error":c["relative_error_vs_discrete_symbol"],
+            "staggered_vs_symbol_error":s["relative_error_vs_staggered_symbol"],
+        })
+    return output
 
 def measure_normal_incidence_interface(
     mode: str = "P",
@@ -275,6 +364,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     normal_sv=measure_normal_incidence_interface("SV",nx=360,dx_mm=0.5)
     free=measure_free_surface_sh()
     periodic_energy=measure_periodic_energy_stability()
+    operator_comparison=compare_collocated_and_staggered_operators()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
     oblique_sv=measure_oblique_mode_conversion("SV",True)
@@ -310,6 +400,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "normal_incidence_SV":normal_sv,
         "free_surface_SH":free,
         "periodic_energy_stability":periodic_energy,
+        "operator_dispersion_comparison":operator_comparison,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
         "oblique_SV_incident":oblique_sv,
@@ -335,6 +426,20 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     ]
     pd.DataFrame(rows).to_csv(out/"normal_interface_free_surface_metrics.csv",index=False)
     pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
+    pd.DataFrame(operator_comparison).to_csv(out/"operator_dispersion_comparison.csv",index=False)
+    comp_frame=pd.DataFrame(operator_comparison)
+    fig,ax=plt.subplots(figsize=(8,4.5))
+    for mode in ("P","S"):
+        sub=comp_frame[comp_frame["mode"]==mode]
+        ax.loglog(sub["grid_spacing_mm"],sub["collocated_relative_error"],"o-",
+                  label=f"{mode} collocated")
+        ax.loglog(sub["grid_spacing_mm"],sub["staggered_relative_error"],"s--",
+                  label=f"{mode} staggered")
+    ax.set_xlabel("Grid spacing (mm)");ax.set_ylabel("Relative phase-speed error")
+    ax.set_title("Homogeneous 3-D operator dispersion comparison")
+    ax.grid(True,which="both",alpha=.25);ax.legend();fig.tight_layout()
+    fig.savefig(out/"collocated_vs_staggered_dispersion.png",dpi=170);plt.close(fig)
+
     fig,ax=plt.subplots(figsize=(8,4.5))
     labels=["P → SV","SV → P"]
     interface=[r["interface_proxy"] for r in mode_conversion]
