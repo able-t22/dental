@@ -130,3 +130,18 @@ The report is synthetic/numerical only. The small solver uses periodic lateral b
 Relevant literature for the numerical method: Virieux (1986), DOI 10.1190/1.1442147; Graves (1996), DOI 10.1785/bssa0860041091; Robertsson (1996), DOI 10.1190/1.1444107.
 
 The report additionally compares the homogeneous phase-speed dispersion of the original collocated operator and the independent staggered-grid operator at identical 2.0, 1.0 and 0.5 mm spacings. The operator comparison is analytical at the discrete-symbol level; it does not imply the two complete heterogeneous wavefield solvers have already been benchmarked against an external package.
+
+## Independent third-party 3-D elastic reference
+
+An optional external benchmark now uses [Deepwave](https://github.com/ar4/deepwave), an independently maintained PyTorch wave-propagation package with a stable 3-D isotropic elastic propagator, staggered velocity-stress fields, absorbing PMLs, and a vacuum-cell free-surface method. Install CPU PyTorch first, then Deepwave 0.1.1:
+
+    python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+    python -m pip install deepwave==0.1.1
+
+Run:
+
+    python scripts/run_deepwave_reference.py --output deepwave_reference
+
+The run includes a 3-D two-layer normal-incidence P-wave interface with reflection/transmission measured from receiver traces and compared to impedance coefficients, plus a flat-top SH reflection with Deepwave's vacuum-cell traction-free surface. The code and configuration are recorded in JSON/CSV outputs. GitHub Actions runs this separately from the core tests because it requires PyTorch.
+
+This external comparison is independent numerical corroboration for those two idealised cases. It is not a full benchmark of irregular milled zirconia geometry, fracture-source radiation, or calibrated sensor coupling. The in-repository staggered solver remains a research implementation and its mode-conversion energy proxies are still qualitative.
