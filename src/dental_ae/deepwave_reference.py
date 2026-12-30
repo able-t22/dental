@@ -361,7 +361,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
     ny: int=32,
     nz: int=32,
     dx_mm: float=0.5,
-    steps: int=900,
+    steps: int=1600,
     accuracy: int=2,
 ) -> dict:
     """Compare matched initial P/SV wavefields in the in-repo and Deepwave 3-D solvers."""
@@ -456,26 +456,41 @@ def compare_staggered_solver_wavefields_with_deepwave(
         for j,index in enumerate(receiver_indices):
             a=local_trace[j]
             b=deepwave_aligned[j]
-            denom=np.linalg.norm(a)+1e-30
-            relative_l2=float(np.linalg.norm(a-b)/denom)
-            corr=float(np.corrcoef(a,b)[0,1]) if np.std(a)>0 and np.std(b)>0 else 0.0
-            lag=np.arange(-4,5)
+            # Compare only a mode-specific first-arrival window. In particular,
+            # an SV packet reaches the receiver later than a P packet; comparing
+            # the full record before its arrival would bias the error toward zero.
+            v1=cfg.cp_m_s if mode=="P" else cfg.cs_m_s
+            v2=(np.sqrt((m2[1]+2*m2[2])/m2[0]) if mode=="P"
+                else np.sqrt(m2[2]/m2[0]))
+            travel=(interface_index-source_x)*dx/v1+(index-interface_index)*dx/v2 if index>interface_index else (index-source_x)*dx/v1
+            centre_sample=int(round(travel/cfg.dt_s))
+            half_window=int(round(1.5e-6/cfg.dt_s))
+            lo=max(0,centre_sample-half_window)
+            hi=min(steps,centre_sample+half_window)
+            aw,bw=a[lo:hi],b[lo:hi]
+            denom=np.linalg.norm(aw)+1e-30
+            relative_l2=float(np.linalg.norm(aw-bw)/denom)
+            corr=float(np.corrcoef(aw,bw)[0,1]) if np.std(aw)>0 and np.std(bw)>0 else 0.0
+            lag=np.arange(-40,41)
             overlaps=[]
             for shift in lag:
                 if shift<0:
-                    aa,bb=a[-shift:],b[:len(b)+shift]
+                    aa,bb=aw[-shift:],bw[:len(bw)+shift]
                 elif shift>0:
-                    aa,bb=a[:len(a)-shift],b[shift:]
+                    aa,bb=aw[:len(aw)-shift],bw[shift:]
                 else:
-                    aa,bb=a,b
-                overlaps.append(float(np.corrcoef(aa,bb)[0,1]))
+                    aa,bb=aw,bw
+                overlaps.append(float(np.corrcoef(aa,bb)[0,1]) if len(aa)>5 and np.std(aa)>0 and np.std(bb)>0 else np.nan)
             best_idx=int(np.nanargmax(overlaps))
             result_rows.append({
                 "mode":mode,
                 "receiver_x_index":index,
                 "receiver_x_mm":index*dx_mm,
-                "relative_l2_error_unshifted":relative_l2,
-                "correlation_unshifted":corr,
+                "expected_first_arrival_us":travel*1e6,
+                "comparison_window_start_us":lo*cfg.dt_s*1e6,
+                "comparison_window_end_us":hi*cfg.dt_s*1e6,
+                "relative_l2_error_first_arrival_window":relative_l2,
+                "correlation_first_arrival_window":corr,
                 "best_integer_lag_samples":int(lag[best_idx]),
                 "correlation_best_lag":float(overlaps[best_idx]),
                 "deepwave_step_ratio":int(out.info.step_ratio),
@@ -484,6 +499,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 "in_repo_cfl":float(solver.actual_cfl),
                 "deepwave_max_vel_m_s":float(out.info.max_vel),
                 "mode_initialization":initial,
+                "interpretation_warning":"Matched trace comparison is a diagnostic; spatial staggering and time conventions must be reconciled before treating differences as physical-model error.",
             })
         outdir=Path(output_dir)
         outdir.mkdir(parents=True,exist_ok=True)
