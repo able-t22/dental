@@ -1,0 +1,27 @@
+{
+  "evidence_type": "synthetic-only computational simulation",
+  "ExtraTreesRegressor": {
+    "mean_absolute_error_coordinate_mm": 1.5170976496573216,
+    "rmse_coordinate_mm": 2.003262024110041,
+    "mean_euclidean_error_mm": 2.972833694335873,
+    "median_euclidean_error_mm": 2.5873056545370345,
+    "r2_uniform_average": 0.7527026545213532,
+    "test_samples": 75
+  },
+  "RandomForestRegressor": {
+    "mean_absolute_error_coordinate_mm": 1.6663820639081555,
+    "rmse_coordinate_mm": 2.1190368435716924,
+    "mean_euclidean_error_mm": 3.2365646080457973,
+    "median_euclidean_error_mm": 2.960095060856055,
+    "r2_uniform_average": 0.7289771016662172,
+    "test_samples": 75
+  },
+  "HistGradientBoostingRegressor": {
+    "mean_absolute_error_coordinate_mm": 1.397079150819743,
+    "rmse_coordinate_mm": 1.9195105294954096,
+    "mean_euclidean_error_mm": 2.8453897038455906,
+    "median_euclidean_error_mm": 2.627619605249353,
+    "r2_uniform_average": 0.8147943801604051,
+    "test_samples": 75
+  }
+}
