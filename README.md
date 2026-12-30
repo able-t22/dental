@@ -109,3 +109,22 @@ It performs (1) homogeneous 3-D P- and S-plane-wave checks on the collocated str
 The staggered reference is an independent **1-D homogeneous benchmark**, not a full 3-D comparison of the heterogeneous code with a validated solver. These checks do not verify material-interface reflections, free surfaces, or mode conversion. All verification remains numerical and synthetic.
 
 The verification runner also performs a **fixed-grid time-step convergence** check using the same undamped second-order recurrence as the collocated solver. At a fixed 0.5 mm grid, it decreases the target 3-D CFL from 0.4 to 0.2 to 0.1 and measures quarter-period residual amplitude for P and S modes. This separates temporal error from the joint space/time refinement in the staggered reference.
+
+## 3-D staggered-grid interface and free-surface verification
+
+A separate reference implementation is provided in `src/dental_ae/staggered_elastic_reference.py`. It advances three particle-velocity components and six stress components on a Virieux-style staggered arrangement. It is independent of the collocated displacement update used in `elastic_fdtd.py`, but it is an in-repository research implementation—not a third-party certified reference package.
+
+Run the interface study:
+
+    python scripts/run_elastic_interface_verification.py --output elastic_interface_verification
+
+The experiment contains:
+- Normal-incidence P and SV pulse packets at a two-material planar interface. Measured particle-velocity reflection/transmission is compared with analytic impedance coefficients.
+- An analytic isotropic P-SV Zoeppritz solve enforcing displacement and traction continuity for oblique incidence.
+- Oblique P and SV packets in the 3-D staggered solver. Divergence/curl field-energy proxies are compared between the two-material case and a homogeneous control to expose P-to-SV and SV-to-P conversion.
+- A flat-top free-surface SH packet test. The discrete normal-stress ghost reflection and zero shear traction are checked, and the reflected particle velocity is measured.
+- A discrete kinetic-plus-elastic energy diagnostic.
+
+The report is synthetic/numerical only. The small solver uses periodic lateral boundaries, a planar two-layer interface, and a flat top surface. Its free-surface treatment is a prototype boundary condition, not a verified high-order topographic boundary method. The 3-D conversion metrics are field-energy proxies, not calibrated modal energy fluxes. The staggered solver has not been compared against an external full-3D code or FEM package, and the material values are not specimen-calibrated.
+
+Relevant literature for the numerical method: Virieux (1986), DOI 10.1190/1.1442147; Graves (1996), DOI 10.1785/bssa0860041091; Robertsson (1996), DOI 10.1190/1.1444107.
