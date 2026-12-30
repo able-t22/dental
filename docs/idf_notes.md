@@ -105,3 +105,11 @@ The verification runner in `scripts/run_elastic_interface_verification.py` adds:
 References: Virieux (1986), DOI 10.1190/1.1442147; Graves (1996), DOI 10.1785/bssa0860041091; Robertsson (1996), DOI 10.1190/1.1444107.
 
 The full verification report also includes a direct matched-grid comparison of the homogeneous P/S phase-speed dispersion of the existing collocated displacement operator and the new 3-D staggered velocity-stress operator. This compares each spatial symbol against its expected discrete value and the continuum reference at identical grid spacings. It remains an operator-level comparison; full transient heterogeneous field agreement with an external solver is still outstanding.
+
+## Added third-party 3-D elastic solver comparison
+
+An optional external benchmark now calls Deepwave 0.1.1, an independently maintained PyTorch wave-propagation package with a 3-D isotropic elastic staggered velocity-stress propagator. It uses a 3-D two-layer model to measure normal-incidence P-wave reflection/transmission and compares receiver traces against analytic impedance coefficients. A second run creates a flat traction-free surface using zero lambda, zero shear modulus and zero buoyancy in vacuum cells, then measures SH reflection.
+
+The runner is `scripts/run_deepwave_reference.py`; the implementation is `src/dental_ae/deepwave_reference.py`. It records solver/library versions, grid and time-step settings, receiver traces, measured coefficients and limitations. GitHub Actions executes it in a separate CPU-PyTorch job and stores the output artifact.
+
+**Evidence boundary:** these are independent numerical comparisons for ideal planar-interface and flat-surface cases only. They are not physical zirconia milling, crack-source, AE sensor or irregular cavity validation. The in-repository staggered solver's conversion proxies remain qualitative until compared with external receiver-component modal decomposition.
