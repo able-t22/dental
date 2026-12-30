@@ -1,0 +1,55 @@
+name: Synthetic zirconia AE experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: Number of synthetic events (recommended 900)
+        required: true
+        default: "900"
+        type: string
+      localisation_samples:
+        description: Number of crack events for detailed localisation evaluation
+        required: true
+        default: "12"
+        type: string
+      seed:
+        description: Random seed
+        required: true
+        default: "42"
+        type: string
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run synthetic-only v2 experiment
+        run: |
+          python scripts/run_v2.py \
+            --samples "${{ inputs.samples }}" \
+            --localisation-samples "${{ inputs.localisation_samples }}" \
+            --seed "${{ inputs.seed }}" \
+            --output research_outputs_v2
+      - name: Run sensor-subset sensitivity analysis
+        run: |
+          python scripts/run_sensor_sensitivity.py \
+            --input research_outputs_v2 \
+            --events 3 \
+            --seed "${{ inputs.seed }}"
+      - name: Upload synthetic research outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zirconia-ae-synthetic-results-${{ github.run_number }}
+          path: research_outputs_v2/
+          if-no-files-found: error
+          retention-days: 14
