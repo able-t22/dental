@@ -433,7 +433,6 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 nt=steps+1,
                 accuracy=accuracy,
                 pml_width=8,
-                max_vel=solver.max_cp,
                 courant_number=cfg.cfl_target,
                 backend="auto",
                 check_output_finite=True,
