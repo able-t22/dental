@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from dental_ae.deepwave_reference import run_deepwave_interface_reference
+from dental_ae.deepwave_reference import run_deepwave_reference_suite
 
 
 def main() -> None:
@@ -17,7 +17,7 @@ def main() -> None:
     parser.add_argument("--accuracy",type=int,choices=(2,4,6,8),default=4)
     parser.add_argument("--pml-width",type=int,default=8)
     args=parser.parse_args()
-    result=run_deepwave_interface_reference(
+    result=run_deepwave_reference_suite(
         output_dir=args.output,dx_mm=args.dx_mm,nt=args.nt,dt_ns=args.dt_ns,
         accuracy=args.accuracy,pml_width=args.pml_width
     )
