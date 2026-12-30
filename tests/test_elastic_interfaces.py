@@ -82,3 +82,13 @@ def test_traction_free_surface_enforces_zero_traction_and_reflects_sh():
     assert r["maximum_surface_traction"] == 0.0
     assert 0.45 < r["measured_abs_SH_velocity_reflection"] < 1.6
     assert np.isfinite(r["energy_max_over_initial"])
+
+
+
+def test_periodic_staggered_energy_remains_bounded():
+    from dental_ae.elastic_interface_verification import measure_periodic_energy_stability
+
+    result=measure_periodic_energy_stability(nx=48,ny=6,nz=8,dx_mm=1.0,steps=180)
+    assert result["finite_energy_history"]
+    assert result["energy_max_over_initial"] < 1.12
+    assert result["cfl"] < 0.5
