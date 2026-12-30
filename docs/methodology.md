@@ -97,3 +97,59 @@ Mean, median and 90th-percentile localisation errors are retained to expose outl
 - Results do not establish patent novelty, inventive step, safety, clinical utility, industrial performance or freedom to operate.
 
 A credible next scientific validation stage would replace the ray surrogate with a validated 3D elastic-wave FEM or measured Green's-function model, then compare against actual zirconia milling signals and independently confirmed crack ground truth.
+
+
+## 11. Independent scalar-acoustic FDTD forward model
+
+A separate forward model is provided in `fdtd_forward.py` to reduce reliance on the ray simulator's own assumptions. It advances a scalar pressure-like field (u) using a heterogeneous wave equation:
+
+[
+\frac{\partial^2 u}{\partial t^2}
++2\sigma(\mathbf{x})\frac{\partial u}{\partial t}
+=
+\nabla\cdot\left(c^2(\mathbf{x})\nabla u\right)+s(\mathbf{x},t).
+]
+
+The implementation uses a conservative face-flux approximation for the spatial divergence, an explicit second-order time update, and an exterior damping sponge. The computational domain includes three distinct regions: a heterogeneous blank, a slower/high-loss removed-stock region, and a simplified fixture medium outside the blank. The sensor coordinates/order match the ray-model configuration.
+
+The internal time step is selected from a 3D CFL condition:
+
+[
+\mathrm{CFL}=\frac{c_{\max}\Delta t}{\Delta x}\sqrt{3}<1.
+]
+
+The default configuration uses a target CFL of 0.40. The solver samples the field at the configured sensor nodes at the requested output sampling rate.
+
+The event source functions intentionally differ from those in the ray model: a Ricker-like impulse represents the internal-crack class, a Gaussian-windowed burst represents tool contact, and a decaying amplitude-modulated signal represents chatter. These are class-specific simulation sources, not experimentally established AE source signatures.
+
+### Cross-forward-model generalisation protocol
+
+1. Generate labelled training events using the ray/attenuation surrogate.
+2. Train a Random Forest event classifier and an Extra Trees 3D coordinate regressor using only ray-model data.
+3. Hold out a stratified subset of ray-generated events for an in-domain reference.
+4. Generate independent FDTD test datasets using the same nominal sensor coordinate/order but a different propagation equation and material/fixture representation.
+5. Evaluate transfer under nominal FDTD settings, doubled additive noise, an 8% wave-speed shift, and doubled spatial heterogeneity.
+6. Apply the ray-trained coordinate regressor to the FDTD internal-source events.
+7. Optionally apply the ray waveform inverse to a small FDTD subset as a deliberate model-mismatch test.
+
+The script writes per-domain classification reports, confusion matrices, coordinate errors, CSV summaries, and plots:
+
+```bash
+python scripts/run_independent_validation.py --ray-samples 600 --fdtd-per-class 6
+```
+
+### Preliminary example run
+
+A small local run used 600 ray-generated training events and 6 FDTD test events per class per condition (18 test events per FDTD condition). The ray-model held-out macro-F1 was approximately 0.967. FDTD cross-model macro-F1 ranged approximately 0.349–0.556 across the four tested conditions. The ray-trained coordinate regressor had mean Euclidean errors of approximately 12.7–16.4 mm on the FDTD crack-source samples (6 crack samples per condition).
+
+These small-sample values are included to expose the domain gap. They are not stable performance estimates and must not be presented as real zirconia milling accuracy.
+
+### FDTD model limitations
+
+- It solves a scalar acoustic surrogate, not the full vector elastic wave equation in a solid.
+- It assumes illustrative uniform density and does not model zirconia anisotropy, phase composition, porosity, residual stress, grain boundaries, mode conversion, or fracture mechanics.
+- The fixture and removed-stock acoustic properties are assumed, not measured.
+- The spatial grid is coarse (default 2 mm), so source position and geometry are quantised.
+- The signal source functions are synthetic prototypes, not crack-source measurements.
+- The FDTD generator is independent of the ray forward model, but both remain synthetic abstractions of a real milling system.
+- Cross-simulator transfer is a model generalisation check, not physical validation.
