@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       samples:
-        description: Number of synthetic events (recommended 900)
+        description: Number of ray-model synthetic events (recommended 900)
         required: true
         default: "900"
         type: string
@@ -22,7 +22,7 @@ on:
 jobs:
   simulate:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,6 +40,13 @@ jobs:
             --localisation-samples "${{ inputs.localisation_samples }}" \
             --seed "${{ inputs.seed }}" \
             --output research_outputs_v2
+      - name: Run independent scalar-acoustic FDTD validation
+        run: |
+          python scripts/run_independent_validation.py \
+            --output independent_validation \
+            --seed "${{ inputs.seed }}" \
+            --ray-samples "${{ inputs.samples }}" \
+            --fdtd-per-class 10
       - name: Run sensor-subset sensitivity analysis
         run: |
           python scripts/run_sensor_sensitivity.py \
@@ -50,6 +57,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zirconia-ae-synthetic-results-${{ github.run_number }}
-          path: research_outputs_v2/
+          path: |
+            research_outputs_v2/
+            independent_validation/
           if-no-files-found: error
           retention-days: 14
