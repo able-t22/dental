@@ -100,11 +100,15 @@ class ElasticConfig:
         return self.grid_spacing_mm * 1e-3
 
     @property
-    def dt_substeps(self):
+    def max_wave_speed_m_s(self):
         lam_f, mu_f = self.lame(self.fixture_young_modulus_pa, self.fixture_poisson_ratio)
         cp_f = np.sqrt((lam_f + 2*mu_f) / self.fixture_density_kg_m3)
-        vmax = max(self.p_wave_speed_m_s * (1 + 2*self.heterogeneity_std), cp_f)
-        dt_max = self.cfl_target * self.dx_m / (np.sqrt(3) * vmax)
+        # Conservative bound for the smooth stiffness/density perturbation.
+        return float(max(self.p_wave_speed_m_s * (1 + 2*self.heterogeneity_std), cp_f))
+
+    @property
+    def dt_substeps(self):
+        dt_max = self.cfl_target * self.dx_m / (np.sqrt(3) * self.max_wave_speed_m_s)
         return max(1, int(np.ceil((1/self.sample_rate_hz) / dt_max)))
 
     @property
@@ -113,7 +117,7 @@ class ElasticConfig:
 
     @property
     def cfl(self):
-        return self.p_wave_speed_m_s * self.dt_s * np.sqrt(3) / self.dx_m
+        return self.max_wave_speed_m_s * self.dt_s * np.sqrt(3) / self.dx_m
 
 
 class ElasticWaveFDTD:
