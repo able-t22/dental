@@ -324,3 +324,14 @@ The solver is not a third-party trusted FDTD code. The current result is an inde
 - Virieux, J. (1986). “P-SV wave propagation in heterogeneous media: velocity-stress finite-difference method.” *Geophysics*, 51(4), 889–901. DOI: 10.1190/1.1442147.
 - Graves, R. W. (1996). “Simulating seismic wave propagation in 3D elastic media using staggered-grid finite differences.” *Bulletin of the Seismological Society of America*, 86(4), 1091–1106. DOI: 10.1785/bssa0860041091.
 - Robertsson, J. O. A. (1996). “A numerical free-surface condition for elastic/viscoelastic finite-difference modeling in the presence of topography.” *Geophysics*, 61(6), 1921–1934. DOI: 10.1190/1.1444107.
+
+### 14.6 Direct homogeneous operator-dispersion comparison
+
+The benchmark computes the actual homogeneous P- and S-mode phase speed implied by each spatial operator at identical wavelengths and grid spacings. The collocated displacement operator uses its centred-gradient symbol, while the staggered velocity-stress operator uses the half-grid first-derivative symbol. For the latter:
+
+    k_stag = 2*sin(k*dx/2)/dx
+    c_stag = c * k_stag/k
+
+The 3-D staggered momentum operator is evaluated directly using a sampled plane-wave stress field and a Rayleigh quotient at the velocity locations. The resulting speed is compared with both the staggered discrete symbol and the continuum speed. The comparison CSV and plot show collocated and staggered dispersion errors side by side. This is a matched homogeneous spatial-operator comparison; it is not a full transient 3-D heterogeneous wavefield comparison to an external reference package.
+
+The interface experiment now uses a physically fixed source/interface/receiver layout while refining its normal-incidence grid from 1.0 mm in the unit-test case to 0.5 mm in the recorded full experiment. P and SV results report measured reflection and transmission coefficients and their absolute difference from the analytic impedance values. The finite-packet transmission amplitude remains a sensitive diagnostic because source bandwidth, finite receiver windows and grid dispersion affect peak-amplitude ratios.
