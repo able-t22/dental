@@ -229,7 +229,7 @@ and the discrete phase speed is:
 
     c_h = c * sin(k*dx)/(k*dx)
 
-The measured Rayleigh quotient of the numerical acceleration operator is compared with this discrete symbol and with the continuum P/S speeds. Cross-polarisation leakage is also measured away from the outer grid boundary. A 20 mm plane-wave travel-time estimate is exported using the measured operator phase speed. This is an operator/dispersion check; it is not a source-triggered first-arrival measurement.
+The measured Rayleigh quotient of the numerical acceleration operator is compared with this discrete symbol and with the continuum P/S speeds. Observed spatial error order is estimated between successive grid spacings. Cross-polarisation leakage is also measured away from the outer grid boundary. A 20 mm plane-wave travel-time estimate is exported using the measured operator phase speed. This is an operator/dispersion check; it is not a source-triggered first-arrival measurement.
 
 ### 13.2 Independent 1-D staggered velocity-stress reference
 
@@ -241,7 +241,7 @@ A second implementation uses a separate periodic 1-D first-order velocity-stress
 The reference tests a plane wave over one quarter period, when the exact continuum displacement is zero, and measures the numerical residual displacement. It repeats the test at 1.0, 0.5 and 0.25 mm and estimates the observed convergence order. The staggered velocity-stress formulation is a standard elastic-wave numerical approach; the current reference is a compact 1-D implementation for verification rather than a full 3-D production solver.
 
 The script writes:
-- `collocated_plane_wave_checks.csv`: P/S speed, discrete-symbol error, polarisation leakage and 20 mm travel-time comparisons;
+- `collocated_plane_wave_checks.csv`: P/S speed, discrete-symbol error, observed spatial order, polarisation leakage and 20 mm travel-time comparisons;
 - `staggered_grid_reference_checks.csv`: CFL, phase-speed and quarter-period displacement errors;
 - `elastic_verification.json`: parameters, results and verification limits;
 - convergence PNG plots for collocated and staggered P/S modes.
