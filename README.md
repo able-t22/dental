@@ -97,3 +97,13 @@ Run the multi-domain synthetic validation:
 The study compares a model trained only on reference 3Y-TZP conditions against one trained across reference, material-shifted and geometry-shifted synthetic domains. It reports classification macro-F1, 3D source localisation error, and empirical coverage of tree-ensemble quantile ranges. Tree spread is a heuristic diagnostic, not calibrated uncertainty.
 
 **Model boundary:** this is an early collocated-grid elastodynamic prototype. It has not been verified against analytical P/S arrival benchmarks, grid-convergence tests or an independent staggered-grid/FEM solver. Interfaces use a highly damped, low-impedance solid proxy for removed stock—not air or a traction-free surface. Fixture and sensor coupling are not calibrated. This is synthetic computational work only; it is not physical zirconia milling validation.
+
+## Elastic solver numerical verification
+
+The repository also contains a verification layer independent of the training classifiers:
+
+    python scripts/run_elastic_verification.py --output elastic_verification --seed 2026
+
+It performs (1) homogeneous 3-D P- and S-plane-wave checks on the collocated stress-divergence operator, including cross-polarisation leakage and a comparison against the exact discrete derivative symbol; and (2) a separate 1-D velocity-stress staggered-grid reference for P and S waves, with quarter-period waveform error measured across three grid spacings. The report exports JSON, CSV tables and convergence plots.
+
+The staggered reference is an independent **1-D homogeneous benchmark**, not a full 3-D comparison of the heterogeneous code with a validated solver. These checks do not verify material-interface reflections, free surfaces, or mode conversion. All verification remains numerical and synthetic.
