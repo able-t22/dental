@@ -26,3 +26,17 @@ def test_independent_staggered_grid_p_s_reference_is_second_order():
         assert 1.8 < order < 2.2
         assert all(r["one_dimensional_cfl"] < 0.36 for r in mode_rows)
         assert all(np.isfinite(r["relative_phase_speed_error"]) for r in mode_rows)
+
+
+
+def test_verification_runner_writes_reproducible_outputs(tmp_path):
+    from dental_ae.elastic_verification import run_elastic_verification
+
+    result = run_elastic_verification(tmp_path, seed=31)
+    assert result["evidence_type"].startswith("synthetic/numerical verification")
+    assert 6700 < result["p_wave_speed_m_s"] < 7300
+    assert 3400 < result["s_wave_speed_m_s"] < 3900
+    assert (tmp_path / "elastic_verification.json").is_file()
+    assert (tmp_path / "collocated_plane_wave_checks.csv").is_file()
+    assert (tmp_path / "staggered_grid_reference_checks.csv").is_file()
+    assert (tmp_path / "collocated_plane_wave_grid_convergence.png").is_file()
