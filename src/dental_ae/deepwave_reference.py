@@ -237,9 +237,10 @@ def run_deepwave_free_surface_reference(
     )
     wavelet[0]=0.0
     # A finite 15x15 force aperture emits an approximately vertical SH packet.
+    # A larger 31x31 aperture reduces finite-aperture diffraction at the receiver.
     source_coords=np.asarray(
-        [[source_z,y,x] for y in range(cy-7,cy+8)
-         for x in range(cx-7,cx+8)],dtype=np.int64
+        [[source_z,y,x] for y in range(cy-15,cy+16)
+         for x in range(cx-15,cx+16)],dtype=np.int64
     )
     receiver_coords=np.asarray([[[receiver_z,cy,cx]]],dtype=np.int64)
     amp=np.broadcast_to(
