@@ -36,3 +36,30 @@ jobs:
             elastic_interface_verification_ci/
           if-no-files-found: error
           retention-days: 14
+
+
+  deepwave-external-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install Deepwave and project
+        run: |
+          pip install deepwave==0.1.1
+          pip install -e .
+      - name: Run external 3-D elastic reference comparison
+        run: python scripts/run_deepwave_reference.py --output deepwave_reference_ci --dx-mm 0.5 --dt-ns 10 --nt 1400 --accuracy 4 --pml-width 8
+      - name: Upload Deepwave comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepwave-external-reference-\${{ github.run_number }}
+          path: deepwave_reference_ci/
+          if-no-files-found: error
+          retention-days: 14
