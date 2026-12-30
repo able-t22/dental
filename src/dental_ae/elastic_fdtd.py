@@ -266,9 +266,9 @@ def generate_elastic_dataset(samples_per_class, config=None, seed=2026):
             if name == "internal_crack":
                 point = np.array([rng.uniform(5,c.length_mm-5),
                                   rng.uniform(5,c.width_mm-5),
-                                  rng.uniform(2,min(5,c.height_mm-1))])
+                                  rng.uniform(2,min(4.2,c.height_mm-1))])
             else:
-                point = np.array([tool[0],tool[1],max(1.0,stock.pocket_floor_z_mm-1.0)])
+                point = np.array([tool[0],tool[1],max(1.0,stock.pocket_floor_z_mm-2.0)])
             erng = np.random.default_rng(int(rng.integers(0,2**32-1)))
             solver = ElasticWaveFDTD(stock,c,erng)
             normal = rng.normal(size=3) if name == "internal_crack" else None
