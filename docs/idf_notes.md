@@ -1,4 +1,4 @@
-# Draft IDF evidence notes (synthetic-only)
+# Draft IDF evidence notes — synthetic-only computational study
 
 ## Working title
 
@@ -6,41 +6,49 @@ System and Method for Toolpath-Constrained Dual-Hypothesis Acoustic Emission Inv
 
 ## Proposed technical concept
 
-The computational concept compares a tool-contact-only explanation of multi-sensor acoustic-emission observations with an internal-source explanation. The analysis uses simulated CNC tool-contact coordinates and a voxelised remaining-stock geometry updated over successive toolpath stages. An internal-source hypothesis is evaluated through relative sensor-arrival residuals and candidate-source inversion. Separately, a trajectory-consistency analysis compares estimated source tracks with the moving toolpath and with a slowly evolving internal-source trajectory.
+The proposed computational method compares competing explanations for multi-channel acoustic-emission observations during a simulated zirconia milling process. It reconstructs a voxelised remaining-stock geometry at successive toolpath stages, estimates a possible internal source using multi-channel waveform-coherence inversion, and compares that estimate against a tool-contact-only hypothesis. For a sequence of milling stages, toolpath-anchored and slowly evolving internal-source trajectory models are compared using robust temporal scores.
 
-## What has been implemented
+The intended technical objective is to reduce confusion between tool-contact acoustic activity and a possible internal crack-related source while accounting for simulated changes in stock geometry.
 
-- Synthetic waveform generation for tool-contact, internal-crack, and chatter classes.
-- Simplified multi-sensor propagation using distance, attenuation, and a geometry-dependent ray/void penalty.
-- Toolpath-stage-dependent stock removal in a voxelised single-lane pocket model.
-- Time/frequency and inter-sensor feature extraction.
-- Supervised synthetic event classification and a toolpath-context ablation.
-- Supervised synthetic 3D coordinate regression for internal-source events.
-- TDOA-style grid inversion with continuous refinement.
-- Tool-contact versus internal-source residual comparison.
-- Synthetic temporal track generation and a simple source-trajectory consistency heuristic.
-- Automated figures and machine-readable JSON/CSV outputs.
+## Implemented computational components
 
-## Evidence that may be reported
+- Synthetic signal generation for tool-contact, internal-crack and chatter-like event classes.
+- Five-channel virtual AE acquisition and simplified source-to-sensor propagation.
+- Voxelised remaining-stock update along an illustrative single-lane toolpath.
+- Time-domain, spectral and inter-sensor feature extraction.
+- Supervised event classifiers and AE-only versus toolpath-context comparison.
+- Supervised 3D coordinate regression on synthetic internal-source labels.
+- TDOA-style inversion baseline.
+- Multi-channel waveform-coherence source inversion with coarse-to-fine search.
+- Tool-contact versus internal-source hypothesis comparison with an ambiguous outcome.
+- Temporal sequence attribution using competing Student-t spatial-temporal scores.
+- Kalman random-walk smoothing for estimated internal-source tracks.
+- Synthetic robustness sweeps for noise, attenuation, wave-speed mismatch, sensor dropout, stale geometry and trajectory noise/drift.
+- Optional leave-one-sensor-out sensitivity spread.
 
-Only report actual values from a recorded experiment run, accompanied by its seed, sample count, train/test split, model settings, and the fact that all data are synthetic. Keep the synthetic-only limitation beside every metric and graph. Do not describe this as physical crack detection, real milling validation, sensor validation, or a hardware prototype.
+## Evidence presentation
 
-## Technical limitations requiring disclosure
+Only report actual values from a recorded computational run, with random seed, sample count, train/test split, model settings, source sample count, and the explicit label **synthetic-only computational simulation**. The classifier test split is sampled from the simulator distribution. Localisation and temporal robustness also use synthetic propagation and trajectory assumptions.
 
-1. The forward model is a simplified ray/attenuation surrogate; it is not a validated elastic-wave FEM model.
-2. The material is represented using a uniform illustrative wave speed and attenuation coefficient; zirconia microstructure, phase composition, anisotropy, porosity, temperature, and residual stress are not calibrated.
-3. The stock-removal model is a single straight milling lane, not a production CAD/CAM simulation.
-4. The simulated signals are class-parameterised damped wavelets with additive noise; they are not measured AE signals.
-5. The inversion uses the same propagation assumptions as the generator, so its errors are not independent physical validation.
-6. Synthetic train/test splits measure generalisation within the simulator distribution only.
-7. The temporal track heuristic is preliminary and requires a richer sequence study before any strong claim of crack tracking is made.
+Do not describe these results as physical crack detection, real milling validation, measured AE acquisition, micro-CT/SEM confirmation, or a working hardware prototype. Do not call sensor-subset spread a calibrated confidence interval or dual-hypothesis scores calibrated probabilities.
 
-## Suggested next scientific validation steps (not yet performed)
+## Current limitations
 
-- Replace the ray surrogate with a 3D elastic-wave FEM or validated Green's-function model.
-- Perform sensitivity analysis across wave speed, attenuation, coupling, sensor response, and geometry uncertainty.
-- Use independent forward-model assumptions for generator and inverse solver to reduce the inverse crime.
-- Run hold-out tests over source locations, stock states, and parameter ranges not seen during training.
-- Validate the method with real zirconia milling signals and independently confirmed crack ground truth before asserting practical performance.
+1. The acoustic forward model is a simplified ray/attenuation surrogate, not a validated elastic-wave FEM solver.
+2. Wave speed and attenuation are uniform illustrative values; zirconia microstructure, phase composition, anisotropy, porosity, temperature and residual stress are not calibrated.
+3. The stock-removal model is a simple voxelised lane rather than production CAM stock simulation.
+4. Synthetic wavelets do not reproduce measured AE source physics in dental zirconia.
+5. Forward and inverse models share propagation assumptions, so inverse-crime risk remains.
+6. The internal-source exclusion zone is a simulation prior, not a physical threshold.
+7. Sequence robustness uses idealised trajectories with injected coordinate noise, not AE-derived measured trajectories.
+8. No physical milling, sensor acquisition, micro-CT/SEM validation or hardware prototype has been performed.
 
-This document is a technical draft, not legal advice or a patentability opinion.
+## Proposed next validation steps (not yet performed)
+
+- Validate the acoustic forward model using a 3D elastic-wave FEM or measured transfer functions.
+- Test independent generator and inverse-model assumptions.
+- Calibrate material and sensor parameters for the intended zirconia compositions, stock states, holder and sensor placement.
+- Perform real zirconia milling experiments with independently verified crack ground truth.
+- Validate localisation error, false alarms, ambiguity handling, sensor-dropout tolerance and temporal tracking on held-out physical specimens.
+
+This is technical draft material, not legal advice or a patentability opinion.
