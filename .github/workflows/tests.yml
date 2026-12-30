@@ -18,3 +18,15 @@ jobs:
           pip install -e ".[dev]"
       - name: Run tests
         run: pytest -q
+      - name: Run analytical elastic-wave verification
+        run: |
+          python scripts/run_elastic_verification.py \
+            --output elastic_verification_ci \
+            --seed 2026
+      - name: Upload elastic verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: elastic-verification-${{ github.run_number }}
+          path: elastic_verification_ci/
+          if-no-files-found: error
+          retention-days: 14
