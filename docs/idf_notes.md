@@ -88,3 +88,18 @@ A separate 1-D periodic velocity-stress staggered-grid implementation provides a
 **Scope:** this is homogeneous-medium numerical verification only. The staggered solver is 1-D and does not validate the full 3-D heterogeneous solver, interface reflections, free surfaces, or P/S mode conversion. It is not a comparison against an external full-3D FEM package. The results remain synthetic/numerical, not physical zirconia milling validation.
 
 The verification runner has also been extended with a fixed-grid time-step refinement for the collocated solver's second-order update. P/S plane-wave eigenmodes are held at fixed spatial discretisation while the target 3-D CFL is reduced from 0.4 to 0.2 to 0.1. Residual quarter-period amplitude and observed temporal convergence order are exported separately from the staggered-grid space/time refinement.
+
+## Added 3-D staggered-grid interface verification
+
+An independent-in-repository staggered velocity-stress solver has been added in `src/dental_ae/staggered_elastic_reference.py`. Normal stresses, face velocities and edge shear stresses are spatially staggered. Its time step is based on the fastest P-wave speed in the assigned material fields.
+
+The verification runner in `scripts/run_elastic_interface_verification.py` adds:
+- measured P and SV normal-incidence reflection/transmission at a two-material interface, compared with impedance coefficients;
+- an analytic oblique P-SV interface solve based on displacement and traction continuity;
+- oblique 3-D P and SV packet runs, with divergence/curl energy proxies compared against homogeneous controls to reveal P-to-SV and SV-to-P conversion;
+- a flat-top free-surface SH reflection test with explicit zero shear traction and an odd normal-stress ghost condition;
+- discrete kinetic-plus-elastic energy tracking.
+
+**Evidence boundary:** this is an original compact research implementation following a staggered velocity-stress finite-difference arrangement, not a third-party validated solver. The interface is planar and welded; the top free surface is flat; x/y boundaries are periodic. The P/SV conversion outputs are field-energy proxies, not calibrated modal fluxes. These tests do not yet validate curved milled boundaries, real crack faces, a zirconia blank, or hardware/sensor coupling. External full-3D FDTD/FEM comparison is still required before calling this a validated forward model.
+
+References: Virieux (1986), DOI 10.1190/1.1442147; Graves (1996), DOI 10.1785/bssa0860041091; Robertsson (1996), DOI 10.1190/1.1444107.
