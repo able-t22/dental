@@ -1,28 +1,26 @@
 # Zirconia Dental Milling — Synthetic AE Research Prototype
 
-**Working invention title:** *System and Method for Toolpath-Constrained Dual-Hypothesis Acoustic Emission Inversion and Progressive 3D Subsurface Crack-Source Tracking in Zirconia Dental Milling.*
+**Current working invention title:** *System and Method for Toolpath-Constrained Dual-Hypothesis Acoustic Emission Inversion and Progressive 3D Subsurface Crack-Source Tracking in Zirconia Dental Milling.*
 
-This repository contains a reproducible, **synthetic-only computational study** of a proposed acoustic-emission (AE) monitoring concept for zirconia dental milling.
+This repository contains a reproducible, **synthetic-only computational study** of a proposed acoustic-emission monitoring concept for zirconia dental milling.
 
 ## Evidence boundary
 
-- All AE waveforms, event labels, source coordinates, toolpath stages, and crack trajectories in this project are generated synthetically.
+- All AE waveforms, event labels, source coordinates, toolpath stages, and crack trajectories are generated synthetically.
 - No physical zirconia milling, sensor acquisition, micro-CT/SEM inspection, or hardware prototype is claimed.
-- The propagation model is a simplified ray/attenuation surrogate. It is not a validated elastic-wave finite-element model.
-- Numerical results measure model behaviour within the simulator only. They do not demonstrate real-world crack-detection performance.
-- Published material properties, where used, are simulation assumptions and do not make the generated waveforms experimental data.
+- The acoustic propagation model is a simplified ray/attenuation surrogate. It is not a validated elastic-wave finite-element model.
+- Numerical results describe behaviour inside the simulator only; they do not demonstrate real-world crack-detection performance.
 - This code does not establish patent novelty, inventive step, freedom to operate, clinical utility, or VIT IDF acceptance.
 
-## Research workflow
+## Main computational concepts
 
-1. Generate synthetic tool-contact, internal-crack, and chatter events.
-2. Simulate multi-sensor propagation using source-to-sensor distance, attenuation, and a remaining-stock ray/void penalty.
-3. Update a voxelised remaining-stock geometry along an illustrative milling path.
-4. Extract time-domain, spectral, and inter-sensor features.
-5. Compare baseline event classifiers and AE-only versus toolpath-conditioned feature sets.
-6. Estimate source coordinates using supervised regression and a grid-based TDOA-style inversion.
-7. Compare tool-contact-only and internal-source acoustic hypotheses.
-8. Simulate temporal source tracks and export figures, metrics, and metadata.
+1. Synthetic multi-sensor AE generation for tool-contact, internal-crack and chatter-like events.
+2. Voxelised remaining-stock geometry updated along an illustrative milling toolpath.
+3. Geometry-aware acoustic propagation and multi-channel waveform-coherence inversion.
+4. Competing tool-contact and internal-source hypotheses with an explicit ambiguous decision.
+5. Temporal attribution of toolpath-following tracks versus slowly evolving internal-source tracks.
+6. Localisation sensitivity to noise, attenuation, wave-speed mismatch, sensor dropout and stale geometry.
+7. Leave-one-sensor-out localisation spread as a sensitivity diagnostic (not a calibrated confidence interval).
 
 ## Quick start
 
@@ -30,26 +28,38 @@ Requires Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate
+# Windows: .venv\\Scripts\\activate
 # Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
-python scripts/run_experiments.py --samples 1800 --localisation-samples 60 --output outputs
+
+# Baseline pipeline
+python scripts/run_experiments.py --samples 900 --localisation-samples 12 --output outputs
+
+# Current v2 pipeline
+python scripts/run_v2.py --samples 900 --localisation-samples 12 --seed 42 --output research_outputs_v2
+
+# Optional sensor-subset sensitivity analysis (after run_v2)
+python scripts/run_sensor_sensitivity.py --input research_outputs_v2 --events 3
 ```
 
 ## Repository layout
 
 - `src/dental_ae/`: synthetic data, geometry, acoustic surrogate, features, models, localisation, tracking and plotting.
-- `scripts/run_experiments.py`: reproducible experiment entry point.
-- `tests/`: unit tests.
-- `docs/methodology.md`: equations, assumptions and limitations.
+- `src/dental_ae/waveform_inversion.py`: vectorised multi-channel waveform-coherence localisation.
+- `src/dental_ae/track_attribution.py`: competing spatial-temporal source-track scoring.
+- `src/dental_ae/robustness_v2.py`: localisation and trajectory-noise sensitivity sweeps.
+- `src/dental_ae/localisation_uncertainty.py`: leave-one-sensor-out sensitivity diagnostics.
+- `scripts/run_v2.py`: current integrated synthetic experiment runner.
+- `scripts/run_sensor_sensitivity.py`: optional sensor-subset sensitivity analysis.
+- `tests/`: unit tests, including four-sensor and sensor-subset handling.
+- `docs/methodology.md`: mathematical assumptions and validation boundaries.
 - `docs/idf_notes.md`: draft IDF evidence notes.
-- `research_outputs/`: one recorded synthetic-only demonstration run and figures.
 
 ## Reproducibility
 
-The experiment runner accepts a random seed, writes JSON/CSV summaries, and saves plots. Keep the run configuration and evidence limitations alongside every reported result. The held-out split is a split within the synthetic generator distribution, not independent physical validation.
+The scripts accept fixed random seeds and export JSON/CSV summaries and figures. Keep configuration, code version, split strategy, and evidence limitations with every reported metric. Held-out synthetic events measure generalisation within the generator distribution, not independent physical validation.
 
 ## Responsible interpretation
 
-Do not describe synthetic metrics as actual milling experiments, measured acoustic emissions, validated crack detection, or physical prototype results. Before making practical claims, the concept requires an independently validated acoustic forward model and experiments using real zirconia specimens with independently confirmed crack ground truth.
+Do not describe synthetic metrics as actual milling experiments, measured acoustic emissions, validated crack detection, or physical prototype results. The next scientific step beyond this computational concept is an independently validated elastic-wave forward model and experiments using real zirconia specimens with independently confirmed crack ground truth.
