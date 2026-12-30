@@ -8,6 +8,7 @@ def test_ytzp_reference_properties_and_cfl():
     cfg = ElasticConfig(n_samples=24)
     assert 6700 < cfg.p_wave_speed_m_s < 7300
     assert 3400 < cfg.s_wave_speed_m_s < 3900
+    assert cfg.cfl <= cfg.cfl_target + 1e-12
     assert cfg.cfl < 0.5
     assert cfg.zirconia_density_kg_m3 == 6030.0
 
