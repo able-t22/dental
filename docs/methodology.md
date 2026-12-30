@@ -153,3 +153,58 @@ These small-sample values are included to expose the domain gap. They are not st
 - The signal source functions are synthetic prototypes, not crack-source measurements.
 - The FDTD generator is independent of the ray forward model, but both remain synthetic abstractions of a real milling system.
 - Cross-simulator transfer is a model generalisation check, not physical validation.
+
+## 12. Three-component heterogeneous elastic-wave prototype
+
+A separate research prototype is implemented in src/dental_ae/elastic_fdtd.py. It advances a vector displacement field u=(ux,uy,uz) with the isotropic linear-elastic equation:
+
+    rho(x) u_tt = div(sigma) - rho(x) eta(x) u_t + f(x,t)
+    sigma = lambda(x) tr(epsilon) I + 2 mu(x) epsilon
+    epsilon = 0.5 (grad(u) + grad(u)^T)
+
+This allows coupled displacement components and longitudinal and shear responses in an isotropic effective medium. It does not represent anisotropic grain-scale tetragonal zirconia or explicitly resolve phase transformation, porosity, residual stress, fracture process zones or grain boundaries.
+
+### 12.1 Material baseline
+
+The default material inputs use the room-temperature Y-TZP reference row in the NIST Ceramics Data Portal: density 6.03 g/cm³, Young's modulus 211 GPa, and Poisson's ratio 0.312. The code converts units to SI and derives Lamé parameters:
+
+    mu = E / (2(1+nu))
+    lambda = E nu / ((1+nu)(1-2nu))
+
+and isotropic wave speeds:
+
+    cP = sqrt((lambda+2mu)/rho)
+    cS = sqrt(mu/rho)
+
+For the default parameter set, these derived speeds are approximately 6.99 km/s and 3.65 km/s, respectively. They are model calculations based on database reference inputs, not measured wave speeds for the target dental blank. Exact blank composition, phase fraction, microstructure, porosity, sintering state and temperature may change effective properties.
+
+### 12.2 Heterogeneity, geometry, and source forcing
+
+A smooth random field perturbs local effective stiffness and density. The remaining-stock occupancy mask is mapped to the wave grid. The surrounding fixture has an illustrative polymer-like isotropic material proxy. Removed-stock cells are currently represented using a strongly damped low-impedance solid proxy. This is not a correct air cavity, free-surface or traction-free crack boundary. Interface stress continuity and reflection coefficients are not verified.
+
+An internal crack is represented by a spatially smoothed tensile moment-tensor source whose orientation depends on a sampled crack-plane normal. This creates a directional radiation surrogate with both dilatational and transverse displacement components. Contact and chatter use distinct directional body-force-like source terms and pulse families. None of these sources are calibrated to measured acoustic-emission signatures or derived from a fracture-mechanics calculation.
+
+The solver records all three displacement components at each virtual receiver. The current receivers are ideal point samples; piezoelectric transduction, sensor orientation, couplant, holder transfer functions, analogue front-end, triggering and digitisation response are not modelled.
+
+### 12.3 Independent material/geometry training and testing
+
+Run:
+
+    python scripts/run_elastic_validation.py --train-per-class 4 --test-per-class 3 --seed 2026
+
+The validation creates independent training and test random streams over four domains: reference Y-TZP, lower-modulus/density-shifted material, wider blank geometry, and compact geometry with a material shift. It compares a reference-only Random Forest / Extra Trees baseline against the same model family trained across all synthetic training domains. Test waveforms use separate random seeds and are not used for model fitting. Outputs include JSON and CSV metrics and three plots: classification generalisation, localisation error, and uncertainty-spread coverage.
+
+Coordinate regression is evaluated only on the synthetic internal-crack class and reports Euclidean error in millimetres. Per-tree prediction quantiles (5th–95th percentile) and empirical coverage are reported as a heuristic ensemble-spread diagnostic. Random Forest / Extra Trees members are correlated and their spread is not automatically a calibrated predictive interval. Small pilot sample sizes are for execution and pipeline checks only; increase sample counts and repeat seeds before making simulator-level conclusions.
+
+### 12.4 Verification boundary and open tests
+
+The present solver is a collocated-grid, explicit finite-difference prototype. The CFL condition selects an internal time step, but a CFL check alone does not establish numerical accuracy. Before scientific interpretation, the model still requires:
+
+1. Homogeneous-medium P and S wave arrival-time and polarisation checks against analytical solutions.
+2. Grid-spacing and time-step convergence for arrival, amplitude and energy metrics.
+3. Comparison with a verified staggered-grid elastic FDTD or finite-element benchmark, including interface reflections.
+4. Better physical boundary treatment for milled/removed regions and the actual holder.
+5. Material, attenuation and sensor-response calibration for the exact dental zirconia blank.
+6. Physical zirconia milling experiments with independently verified crack ground truth.
+
+No real specimen, sensor, milling machine, micro-CT or SEM result is represented here. All current plots and metrics are synthetic-only computational results.
