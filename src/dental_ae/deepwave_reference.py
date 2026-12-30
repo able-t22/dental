@@ -385,7 +385,8 @@ def compare_staggered_solver_wavefields_with_deepwave(
         young_modulus_pa=211e9,poisson_ratio=0.312,cfl_target=0.20
     )
     interface_index=80
-    source_x=20*dx
+    source_x_index=20
+    source_x_m=source_x_index*dx
     sigma_x=5*dx
     receiver_indices=[65,95]
     receiver_y,receiver_z=ny//2,nz//2
@@ -396,7 +397,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
         solver=StaggeredElasticFDTD3D(cfg)
         solver.set_two_layer_x(interface_index,m1,m2)
         initial=solver.initialize_plane_wave_packet(
-            mode,frequency,source_x,sigma_x,kz_mode=0,amplitude_m=1.0e-9
+            mode,frequency,source_x_m,sigma_x,kz_mode=0,amplitude_m=1.0e-9
         )
         # Preserve the exact staggered initial state and transpose [x,y,z] -> [z,y,x].
         initial_state={
@@ -463,7 +464,9 @@ def compare_staggered_solver_wavefields_with_deepwave(
             v1=cfg.cp_m_s if mode=="P" else cfg.cs_m_s
             v2=(np.sqrt((m2[1]+2*m2[2])/m2[0]) if mode=="P"
                 else np.sqrt(m2[2]/m2[0]))
-            travel=(interface_index-source_x)*dx/v1+(index-interface_index)*dx/v2 if index>interface_index else (index-source_x)*dx/v1
+            travel=((interface_index-source_x_index)*dx/v1
+                    +(index-interface_index)*dx/v2) if index>interface_index
+                    else (index-source_x_index)*dx/v1
             centre_sample=int(round(travel/cfg.dt_s))
             half_window=int(round(1.5e-6/cfg.dt_s))
             lo=max(0,centre_sample-half_window)
@@ -522,6 +525,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
         "grid_shape_xyz":[nx,ny,nz],
         "grid_spacing_mm":dx_mm,
         "interface_index_x":interface_index,
+        "source_index_x":source_x_index,
         "receiver_indices_x":receiver_indices,
         "steps":steps,
         "mode_comparisons":result_rows,
