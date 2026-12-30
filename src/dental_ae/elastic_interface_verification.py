@@ -44,11 +44,8 @@ def staggered_3d_operator_checks(
         kh=2*np.sin(0.5*k*dx)/dx
         xc=(np.arange(nx)+0.5)*dx
         xf=np.arange(nx)*dx
-        modes=[
-            ("P",cfg.cp_m_s,lambda_:None),
-            ("S",cfg.cs_m_s,lambda_:None)
-        ]
-        for mode,speed,_ in modes:
+        modes=[("P",cfg.cp_m_s),("S",cfg.cs_m_s)]
+        for mode,speed in modes:
             if mode=="P":
                 wave=np.cos(k*xc)
                 solver.sxx[:]=((cfg.lambda_pa+2*cfg.mu_pa)*kh*wave)[:,None,None]
