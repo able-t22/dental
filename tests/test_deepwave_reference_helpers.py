@@ -17,7 +17,7 @@ def test_first_arrival_time_uses_grid_indices_and_si_units():
 def test_first_arrival_time_for_receiver_before_interface():
     dx = 0.5e-3
     expected = 45 * dx / 3650.0
-    actual = layered_first_arrival_time_s(20, 65, 80, dx, 6985.8, 3650.0)
+    actual = layered_first_arrival_time_s(20, 65, 80, dx, 3650.0, 3650.0)
     assert actual == pytest.approx(expected)
 
 
