@@ -335,3 +335,34 @@ The benchmark computes the actual homogeneous P- and S-mode phase speed implied 
 The 3-D staggered momentum operator is evaluated directly using a sampled plane-wave stress field and a Rayleigh quotient at the velocity locations. The resulting speed is compared with both the staggered discrete symbol and the continuum speed. The comparison CSV and plot show collocated and staggered dispersion errors side by side. This is a matched homogeneous spatial-operator comparison; it is not a full transient 3-D heterogeneous wavefield comparison to an external reference package.
 
 The interface experiment now uses a physically fixed source/interface/receiver layout while refining its normal-incidence grid from 1.0 mm in the unit-test case to 0.5 mm in the recorded full experiment. P and SV results report measured reflection and transmission coefficients and their absolute difference from the analytic impedance values. The finite-packet transmission amplitude remains a sensitive diagnostic because source bandwidth, finite receiver windows and grid dispersion affect peak-amplitude ratios.
+
+## 15. Third-party full-3D elastic reference: Deepwave
+
+The repository now has an optional external comparison using Deepwave's 3-D isotropic elastic propagator. Deepwave implements a staggered velocity-stress formulation and provides PML absorbing boundaries and a free-surface treatment using vacuum cells (zero buoyancy, lambda and mu), as described in its current API documentation. The source locations are ordered by the 3-D model dimensions `[z,y,x]`; recorded velocity components are returned as named receiver fields.
+
+Install CPU PyTorch and Deepwave 0.1.1:
+
+    python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+    python -m pip install deepwave==0.1.1
+
+Run:
+
+    python scripts/run_deepwave_reference.py --output deepwave_reference
+
+### 15.1 Two-layer normal-incidence P-wave case
+
+The benchmark builds two isotropic material layers using the same room-temperature Y-TZP reference baseline and a deliberate density/modulus contrast. A finite planar array of synchronous x-directed force sources launches a narrow-band, approximately normal-incidence packet. x-velocity receivers sit on both sides of the planar interface. A homogeneous run with identical source and geometry is used as a direct-wave baseline. The reflected trace is isolated by subtracting that homogeneous baseline, and peak amplitudes are measured in predicted arrival windows. Measured particle-velocity reflection and transmission are compared against analytic normal-incidence impedance coefficients.
+
+The model uses a 3-D grid ordered [z,y,x], PML on all outer faces, and a 4th-order spatial stencil. The exact version, run-info internal timestep, material values, locations, traces and coefficient errors are exported.
+
+### 15.2 Flat free-surface SH reflection
+
+A separate model sets the first z layers to vacuum by setting lambda, mu and buoyancy to zero, and disables the PML on that top face. This invokes Deepwave's improved-vacuum free-surface method. A finite x-force plane-source aperture launches an approximately vertically travelling SH packet; x-velocity is recorded at a receiver below the surface. The measured incident and reflected peak ratio is compared with the ideal unit-magnitude free-surface reflection.
+
+### 15.3 What the external benchmark proves—and does not prove
+
+Deepwave is a third-party, independently maintained solver, so this gives a meaningful implementation-independent check beyond the in-repo staggered solver. However, the comparison currently covers idealised planar layers and a flat surface only. Peak ratios from finite-aperture pulses are affected by the source aperture, wavelet bandwidth, grid dispersion and receiver-window selection. No claim is made that these are physical AE or crack results.
+
+Still outstanding are external 3-D oblique P/SV mode-conversion trace decomposition against Zoeppritz predictions, a curved/topographic milled cavity benchmark, actual remaining-stock geometry, heterogeneous grain-scale zirconia, and physical sensor/fixture coupling. All reported cases remain synthetic numerical experiments.
+
+Reference: Deepwave project and elastic API documentation, version 0.1.1 (MIT-licensed; PyPI release 2026-12-11). Its documentation identifies the elastic propagator as a stable API and describes staggered velocity-stress outputs, C-PML and vacuum-based free surfaces.
