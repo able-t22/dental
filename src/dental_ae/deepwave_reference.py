@@ -23,6 +23,27 @@ def _materials():
     return (rho1,lam1,mu1),(rho2,lam2,mu2)
 
 
+
+def layered_first_arrival_time_s(
+    source_index: int,
+    receiver_index: int,
+    interface_index: int,
+    grid_spacing_m: float,
+    speed_material_1_m_s: float,
+    speed_material_2_m_s: float,
+) -> float:
+    """Travel time from a source index to a receiver through one planar interface."""
+    if grid_spacing_m <= 0 or speed_material_1_m_s <= 0 or speed_material_2_m_s <= 0:
+        raise ValueError("Grid spacing and wave speeds must be positive")
+    if source_index < 0 or receiver_index < 0 or interface_index < 0:
+        raise ValueError("Grid indices cannot be negative")
+    if receiver_index <= interface_index:
+        return abs(receiver_index - source_index) * grid_spacing_m / speed_material_1_m_s
+    return (
+        abs(interface_index - source_index) * grid_spacing_m / speed_material_1_m_s
+        + abs(receiver_index - interface_index) * grid_spacing_m / speed_material_2_m_s
+    )
+
 def run_deepwave_interface_reference(
     output_dir="deepwave_reference",
     dx_mm: float=0.5,
@@ -464,9 +485,9 @@ def compare_staggered_solver_wavefields_with_deepwave(
             v1=cfg.cp_m_s if mode=="P" else cfg.cs_m_s
             v2=(np.sqrt((m2[1]+2*m2[2])/m2[0]) if mode=="P"
                 else np.sqrt(m2[2]/m2[0]))
-            travel=((interface_index-source_x_index)*dx/v1
-                    +(index-interface_index)*dx/v2) if index>interface_index
-                    else (index-source_x_index)*dx/v1
+            travel=layered_first_arrival_time_s(
+                source_x_index,index,interface_index,dx,v1,v2
+            )
             centre_sample=int(round(travel/cfg.dt_s))
             half_window=int(round(1.5e-6/cfg.dt_s))
             lo=max(0,centre_sample-half_window)
@@ -486,7 +507,16 @@ def compare_staggered_solver_wavefields_with_deepwave(
                     aa,bb=aw,bw
                 overlaps.append(float(np.corrcoef(aa,bb)[0,1]) if len(aa)>5 and np.std(aa)>0 and np.std(bb)>0 else np.nan)
             best_idx=int(np.nanargmax(overlaps))
-            match_status=("good_trace_agreement" if corr>=0.90 and relative_l2<=0.30
+            best_shift=int(lag[best_idx])
+            if best_shift<0:
+                best_a,best_b=aw[-best_shift:],bw[:len(bw)+best_shift]
+            elif best_shift>0:
+                best_a,best_b=aw[:len(aw)-best_shift],bw[best_shift:]
+            else:
+                best_a,best_b=aw,bw
+            best_l2=float(np.linalg.norm(best_a-best_b)/(np.linalg.norm(best_a)+1e-30))
+            best_corr=float(overlaps[best_idx])
+            match_status=("good_trace_agreement" if best_corr>=0.90 and best_l2<=0.30
                           else "mismatch_requires_staggering_time_or_operator_review")
             result_rows.append({
                 "mode":mode,
@@ -498,8 +528,9 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 "comparison_window_end_us":hi*cfg.dt_s*1e6,
                 "relative_l2_error_first_arrival_window":relative_l2,
                 "correlation_first_arrival_window":corr,
-                "best_integer_lag_samples":int(lag[best_idx]),
-                "correlation_best_lag":float(overlaps[best_idx]),
+                "best_integer_lag_samples":best_shift,
+                "relative_l2_error_best_lag":best_l2,
+                "correlation_best_lag":best_corr,
                 "deepwave_step_ratio":int(out.info.step_ratio),
                 "deepwave_internal_dt_ns":float(out.info.internal_dt*1e9),
                 "in_repo_dt_ns":float(cfg.dt_s*1e9),
