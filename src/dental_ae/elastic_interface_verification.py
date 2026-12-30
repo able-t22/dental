@@ -61,7 +61,9 @@ def staggered_3d_operator_checks(
                 solver.sxy[:]=(cfg.mu_pa*kh*wave)[:,None,None]
                 accel=(solver.sxy-np.roll(solver.sxy,1,axis=0))/(dx*solver.rho_y)
                 basis=np.sin(k*xc)[:,None,None]
-            omega_sq=-float(np.sum(basis*accel)/(np.sum(basis*basis)+1e-30))
+            basis_3d=np.broadcast_to(basis,solver.cfg.shape)
+            omega_sq=-float(np.sum(basis_3d*accel)/
+                             (np.sum(basis_3d*basis_3d)+1e-30))
             if omega_sq<=0:
                 raise AssertionError(f"{mode} staggered operator produced non-positive omega squared")
             measured=float(np.sqrt(omega_sq)/k)
