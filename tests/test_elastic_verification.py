@@ -14,6 +14,13 @@ def test_3d_collocated_operator_recovers_p_s_discrete_speeds_and_polarisation():
         assert row["relative_error_vs_discrete_symbol"] < 1e-8
         assert row["cross_polarisation_leakage"] < 1e-8
         assert row["operator_travel_time_20mm_us"] > 0
+    for mode in ("P", "S"):
+        mode_rows = sorted(
+            [r for r in rows if r["mode"] == mode],
+            key=lambda r: r["grid_spacing_mm"],
+            reverse=True,
+        )
+        assert 1.8 < mode_rows[-1]["observed_spatial_error_order"] < 2.2
 
 
 def test_independent_staggered_grid_p_s_reference_is_second_order():
