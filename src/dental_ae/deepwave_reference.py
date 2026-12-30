@@ -309,6 +309,7 @@ def run_deepwave_free_surface_reference(
         "reflected_arrival_us":t_ref*1e6,
         "measured_abs_SH_velocity_reflection":float(reflected/(incident+1e-30)),
         "ideal_abs_SH_velocity_reflection":1.0,
+        "absolute_reflection_error_from_ideal":float(abs(reflected/(incident+1e-30)-1.0)),
         "incident_peak_velocity":incident,
         "reflected_peak_velocity":reflected,
         "limitations":[
@@ -482,8 +483,11 @@ def compare_staggered_solver_wavefields_with_deepwave(
                     aa,bb=aw,bw
                 overlaps.append(float(np.corrcoef(aa,bb)[0,1]) if len(aa)>5 and np.std(aa)>0 and np.std(bb)>0 else np.nan)
             best_idx=int(np.nanargmax(overlaps))
+            match_status=("good_trace_agreement" if corr>=0.90 and relative_l2<=0.30
+                          else "mismatch_requires_staggering_time_or_operator_review")
             result_rows.append({
                 "mode":mode,
+                "match_status":match_status,
                 "receiver_x_index":index,
                 "receiver_x_mm":index*dx_mm,
                 "expected_first_arrival_us":travel*1e6,
@@ -521,6 +525,11 @@ def compare_staggered_solver_wavefields_with_deepwave(
         "receiver_indices_x":receiver_indices,
         "steps":steps,
         "mode_comparisons":result_rows,
+        "overall_wavefield_match_status":(
+            "agreement_on_all_compared_receivers" if all(
+                row["match_status"]=="good_trace_agreement" for row in result_rows
+            ) else "NOT_VALIDATED: one_or_more_matched_receivers_show_material_disagreement"
+        ),
         "interpretation_limitations":[
             "The external solver receives the same discretely initialized wavefield and same material arrays as the in-repository staggered solver.",
             "Deepwave uses PML boundaries while the in-repository solver has periodic boundaries; the chosen time window is before x-boundary wraparound, and the wavefield is uniform across y/z.",
