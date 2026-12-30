@@ -145,9 +145,10 @@ def zoeppritz_psv(omega_rad_s: float, kz_rad_m: float, incident_mode: str,
     result["incident_angle_deg"] = float(np.degrees(np.arcsin(kz_rad_m/k_inc)))
     result["cp1_m_s"], result["cs1_m_s"] = float(cp1), float(cs1)
     result["cp2_m_s"], result["cs2_m_s"] = float(cp2), float(cs2)
-    result["displacement_traction_residual"] = float(np.linalg.norm(
-        matrix@amplitudes+incident
-    ))
+    result["displacement_traction_residual"] = float(
+        np.linalg.norm(matrix@amplitudes+incident) /
+        (np.linalg.norm(incident)+1e-30)
+    )
     return result
 
 
