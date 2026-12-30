@@ -54,7 +54,10 @@ def staggered_3d_operator_checks(
                 accel=(solver.sxx-np.roll(solver.sxx,1,axis=0))/(dx*solver.rho_x)
                 basis=np.sin(k*xf)[:,None,None]
             else:
-                wave=np.cos(k*xf)
+                # sxy index i is differenced with i-1 at the vy location
+                # x=(i+1/2)dx; place the analytic shear stress at x=(i+1)dx.
+                x_shear=(np.arange(nx)+1.0)*dx
+                wave=np.cos(k*x_shear)
                 solver.sxy[:]=(cfg.mu_pa*kh*wave)[:,None,None]
                 accel=(solver.sxy-np.roll(solver.sxy,1,axis=0))/(dx*solver.rho_y)
                 basis=np.sin(k*xc)[:,None,None]
