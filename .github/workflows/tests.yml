@@ -23,10 +23,16 @@ jobs:
           python scripts/run_elastic_verification.py \
             --output elastic_verification_ci \
             --seed 2026
+      - name: Run 3D staggered-grid interface verification
+        run: |
+          python scripts/run_elastic_interface_verification.py \
+            --output elastic_interface_verification_ci
       - name: Upload elastic verification report
         uses: actions/upload-artifact@v4
         with:
           name: elastic-verification-${{ github.run_number }}
-          path: elastic_verification_ci/
+          path: |
+            elastic_verification_ci/
+            elastic_interface_verification_ci/
           if-no-files-found: error
           retention-days: 14
