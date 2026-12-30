@@ -102,5 +102,5 @@ def test_collocated_and_staggered_3d_operator_dispersion_are_compared():
     assert len(rows)==6
     for row in rows:
         assert row["collocated_vs_symbol_error"]<1e-8
-        assert row["staggered_vs_symbol_error"]<1e-8
+        assert row["staggered_vs_symbol_error"]<1e-8, str(row)
         assert row["staggered_relative_error"]<row["collocated_relative_error"]
