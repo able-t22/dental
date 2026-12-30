@@ -266,3 +266,61 @@ A separate temporal refinement check holds the collocated grid spacing fixed at 
 The test reduces the target 3-D CFL from 0.4 to 0.2 to 0.1 while holding the spatial operator/eigenfrequency constant. It measures residual displacement at one quarter of the spatially discrete period and reports observed time-error order. This isolates time-integration error from spatial dispersion.
 
 The additional output is `collocated_time_step_checks.csv`, with a corresponding `collocated_time_step_convergence.png` plot. This is a single homogeneous eigenmode verification, not a substitute for time-step stability/energy checks in a heterogeneous 3-D domain.
+
+## 14. 3-D staggered-grid interface, conversion and free-surface checks
+
+A second, independent-in-repository implementation is added in `src/dental_ae/staggered_elastic_reference.py`. It uses a first-order velocity-stress formulation with normal stresses at cell centres, particle velocities at faces, and shear stresses at edges. This is the standard spatial-staggering idea used in elastic velocity-stress finite differences (Virieux, 1986; Graves, 1996). The present code is a compact research reference, not an external validated solver.
+
+### 14.1 Discrete equations and material interfaces
+
+For isotropic elasticity:
+
+    rho * dv/dt = div(sigma)
+    d(sigma)/dt = lambda * tr(epsilon_dot) * I + 2*mu*epsilon_dot
+    epsilon_dot = 0.5 * (grad(v) + grad(v)^T)
+
+The solver places each component at its natural staggered location. Face densities are averaged from adjacent cells. Shear moduli at edge locations use harmonic averaging over the surrounding cells, reducing the most direct bias at a discontinuous interface. The time step is recomputed using the fastest P-wave speed present after material assignment and a conservative 3-D CFL target.
+
+The current verification uses two isotropic, homogeneous half-spaces joined at a flat welded interface. This provides a controlled test of reflected and transmitted waves; it is not a representation of a real zirconia/fixture/free-surface geometry.
+
+### 14.2 Normal-incidence reflection and transmission
+
+For normal incidence, particle-velocity amplitudes follow the impedance relations:
+
+    Zp = rho * cp
+    Rv = (Z1-Z2)/(Z1+Z2)
+    Tv = 2*Z1/(Z1+Z2)
+
+The experiment launches a finite P or SV plane-wave packet from the first material. It records velocity before and after the interface and compares measured pulse amplitudes with the analytic coefficients. A homogeneous-material run is used as the unreflected baseline at the left receiver and the unimpeded amplitude reference at the right receiver. The returned coefficient errors and time-window choices are recorded in the JSON/CSV report.
+
+### 14.3 Oblique P-SV conversion
+
+The analytic reference solves continuity of the two displacement components and the two interface traction components (sigma_xx and sigma_xz) for reflected P, reflected SV, transmitted P and transmitted SV amplitudes. Complex vertical wavenumbers are retained where a branch is evanescent. This gives an independent Zoeppritz-style interface solution for P-incidence and SV-incidence.
+
+The 3-D staggered experiment launches oblique Gaussian-windowed P and SV packets. It measures divergence and y-curl field-energy proxies in regions to either side of the interface, and compares the two-material result with a homogeneous control. A rise in curl content under P incidence is evidence of shear-mode generation; a rise in divergence content under SV incidence is evidence of P-mode generation. These are field-content diagnostics, not a quantitative P/S energy-flux decomposition and not a direct coefficient match to the monochromatic Zoeppritz solution.
+
+### 14.4 Flat traction-free surface and energy
+
+With `free_surface_top=True`, the top boundary uses an odd ghost-stress extension for the normal traction and enforces zero xz/yz shear traction at the top face. A vertically incident SH packet is used to measure the reflected particle-velocity amplitude; the ideal free-surface magnitude is unity. The code also records the discrete kinetic-plus-elastic energy during the run.
+
+This is a flat planar free surface only. It is not yet the high-order stress-free treatment required for irregular 3-D milled cavities or crack faces. It does not establish stability for all heterogeneous media, and the energy diagnostic should be followed by grid/time convergence and comparison with a full-3D reference implementation.
+
+### 14.5 Reproducibility and interpretation
+
+Run:
+
+    python scripts/run_elastic_interface_verification.py --output elastic_interface_verification
+
+Outputs:
+- `elastic_interface_verification.json`: configuration, measured results and limitations;
+- `normal_interface_free_surface_metrics.csv`: measured reflection/transmission and free-surface metrics;
+- `mode_conversion_metrics.csv`: interface versus homogeneous-control divergence/curl proxies;
+- `mode_conversion_diagnostic.png`: visual comparison of the conversion proxies.
+
+The solver is not a third-party trusted FDTD code. The current result is an independent numerical implementation plus analytical boundary-condition checks. Before treating it as a validation reference, compare its full 3-D wavefields against a mature code such as a validated staggered-grid package or FEM solver using matched material fields, source definitions, boundaries and receiver locations. Continue to label all present results synthetic/numerical; they are not experimental zirconia milling results.
+
+### 14.6 Numerical-method references
+
+- Virieux, J. (1986). “P-SV wave propagation in heterogeneous media: velocity-stress finite-difference method.” *Geophysics*, 51(4), 889–901. DOI: 10.1190/1.1442147.
+- Graves, R. W. (1996). “Simulating seismic wave propagation in 3D elastic media using staggered-grid finite differences.” *Bulletin of the Seismological Society of America*, 86(4), 1091–1106. DOI: 10.1785/bssa0860041091.
+- Robertsson, J. O. A. (1996). “A numerical free-surface condition for elastic/viscoelastic finite-difference modeling in the presence of topography.” *Geophysics*, 61(6), 1921–1934. DOI: 10.1190/1.1444107.
