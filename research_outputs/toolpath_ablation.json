@@ -1,0 +1,16 @@
+{
+  "evidence_type": "synthetic-only computational simulation",
+  "AE_only": [
+    {"model": "ScaledLogisticRegression", "accuracy": 0.9911111111111112, "macro_precision": 0.9913419913419913, "macro_recall": 0.9911111111111112, "macro_f1": 0.9911397621570704},
+    {"model": "HistGradientBoosting", "accuracy": 0.9822222222222222, "macro_precision": 0.9822791212264897, "macro_recall": 0.9822222222222222, "macro_f1": 0.982221629603291},
+    {"model": "ExtraTrees", "accuracy": 0.9777777777777777, "macro_precision": 0.9786178583646938, "macro_recall": 0.9777777777777779, "macro_f1": 0.9778278608575829},
+    {"model": "RandomForest", "accuracy": 0.9644444444444444, "macro_precision": 0.9648998794204274, "macro_recall": 0.9644444444444445, "macro_f1": 0.964558242153291}
+  ],
+  "AE_plus_toolpath_context": [
+    {"model": "ScaledLogisticRegression", "accuracy": 0.9866666666666667, "macro_precision": 0.9868975468975468, "macro_recall": 0.9866666666666667, "macro_f1": 0.9866650861387704},
+    {"model": "HistGradientBoosting", "accuracy": 0.9822222222222222, "macro_precision": 0.9825084825084826, "macro_recall": 0.9822222222222222, "macro_f1": 0.9822795243141411},
+    {"model": "ExtraTrees", "accuracy": 0.9822222222222222, "macro_precision": 0.9826749826749827, "macro_recall": 0.9822222222222222, "macro_f1": 0.9822481383871041},
+    {"model": "RandomForest", "accuracy": 0.9644444444444444, "macro_precision": 0.964558242153291, "macro_recall": 0.9644444444444445, "macro_f1": 0.9644728901531426}
+  ],
+  "note": "Both alternatives use identical synthetic events and a stratified split with the same seed. Toolpath context did not improve the best model in this run."
+}
