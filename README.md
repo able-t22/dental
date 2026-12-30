@@ -43,6 +43,20 @@ python scripts/run_v2.py --samples 900 --localisation-samples 12 --seed 42 --out
 python scripts/run_sensor_sensitivity.py --input research_outputs_v2 --events 3
 ```
 
+## Independent forward-model validation
+
+The project now includes `fdtd_forward.py`, a separate 3D heterogeneous **scalar-acoustic** finite-difference time-domain (FDTD) surrogate. Unlike the ray simulator, it advances a variable-coefficient wave equation on a spatial grid, uses a distinct fixture/void/material medium, and applies a boundary sponge. It is used to test whether models trained on the ray-generated signals transfer to a different synthetic forward model.
+
+Run:
+
+```bash
+python scripts/run_independent_validation.py --ray-samples 600 --fdtd-per-class 6 --output independent_validation
+```
+
+The validation report compares ray-model held-out performance with independent FDTD domains under nominal conditions, doubled noise, a wave-speed shift, and doubled heterogeneity. It also evaluates a ray-trained coordinate regressor on FDTD crack events. By default, the script additionally applies the ray waveform inverse to a small subset of FDTD signals as a deliberate model-mismatch stress test.
+
+**Important:** the FDTD solver is a scalar acoustic surrogate, not a full elastic-wave solver and not calibrated to zirconia. Cross-model results remain synthetic-only and do not represent physical validation. A visible performance drop is a generalisation gap to investigate, not a failure to conceal.
+
 ## Repository layout
 
 - `src/dental_ae/`: synthetic data, geometry, acoustic surrogate, features, models, localisation, tracking and plotting.
@@ -58,7 +72,7 @@ python scripts/run_sensor_sensitivity.py --input research_outputs_v2 --events 3
 
 ## GitHub Actions experiment
 
-From the repository's **Actions** tab, select **Synthetic zirconia AE experiment**, choose a sample count, localisation subset and random seed, then run the workflow. It generates the v2 synthetic dataset, metrics, plots, trained models, localisation results, robustness results and sensor-subset sensitivity files, then uploads them as a downloadable workflow artifact (14-day retention).
+From the repository's **Actions** tab, select **Synthetic zirconia AE experiment**, choose a sample count, localisation subset and random seed, then run the workflow. It generates the v2 synthetic dataset, metrics, plots, trained models, localisation results, robustness results, sensor-subset sensitivity files, and the independent FDTD cross-model validation. Outputs are uploaded as a downloadable workflow artifact (14-day retention).
 
 The workflow is manually triggered; pushing code does not automatically run the full experiment.
 
