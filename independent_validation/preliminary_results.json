@@ -1,0 +1,52 @@
+{
+  "evidence_type": "synthetic cross-forward-model validation",
+  "seed": 2026,
+  "ray_training_dataset_events": 600,
+  "ray_holdout_events": 150,
+  "ray_holdout_accuracy": 0.9666666666666667,
+  "ray_holdout_macro_f1": 0.9668428252093552,
+  "fdtd_samples_per_class_per_domain": 6,
+  "domains": [
+    {
+      "name": "FDTD_nominal",
+      "events": 18,
+      "accuracy": 0.6111111111111112,
+      "macro_f1": 0.5135566188197767,
+      "coordinate_test_cracks": 6,
+      "coordinate_mean_euclidean_error_mm": 12.715330164602344,
+      "coordinate_median_euclidean_error_mm": 11.298811533106734,
+      "coordinate_p90_euclidean_error_mm": 19.401607528584247
+    },
+    {
+      "name": "FDTD_noise_2x",
+      "events": 18,
+      "accuracy": 0.4444444444444444,
+      "macro_f1": 0.34848484848484845,
+      "coordinate_test_cracks": 6,
+      "coordinate_mean_euclidean_error_mm": 14.017498747703085,
+      "coordinate_median_euclidean_error_mm": 14.419114554020824,
+      "coordinate_p90_euclidean_error_mm": 17.011146705723995
+    },
+    {
+      "name": "FDTD_wave_speed_minus_8pct",
+      "events": 18,
+      "accuracy": 0.6666666666666666,
+      "macro_f1": 0.5555555555555555,
+      "coordinate_test_cracks": 6,
+      "coordinate_mean_euclidean_error_mm": 16.407759764187183,
+      "coordinate_median_euclidean_error_mm": 13.285688997960744,
+      "coordinate_p90_euclidean_error_mm": 25.720161967534608
+    },
+    {
+      "name": "FDTD_heterogeneity_2x",
+      "events": 18,
+      "accuracy": 0.6111111111111112,
+      "macro_f1": 0.5135566188197767,
+      "coordinate_test_cracks": 6,
+      "coordinate_mean_euclidean_error_mm": 14.984509719448445,
+      "coordinate_median_euclidean_error_mm": 13.590317427525907,
+      "coordinate_p90_euclidean_error_mm": 21.75703434558412
+    }
+  ],
+  "warning": "Synthetic cross-model results only; no physical zirconia milling measurement."
+}
