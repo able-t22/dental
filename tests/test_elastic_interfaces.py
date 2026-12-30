@@ -70,7 +70,7 @@ def test_zoeppritz_oblique_interface_predicts_p_sv_conversion_both_directions():
 
 
 def test_3d_staggered_normal_incidence_reflection_transmission():
-    p=measure_normal_incidence_interface("P",nx=150,dx_mm=1.0,frequency_hz=280e3)
+    p=measure_normal_incidence_interface("P",nx=180,dx_mm=1.0,frequency_hz=280e3)
     assert 0.02 < p["measured_abs_particle_velocity_reflection"] < 0.2
     assert 0.65 < p["measured_abs_particle_velocity_transmission"] < 1.45
     assert p["absolute_reflection_error"] < 0.08
