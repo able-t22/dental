@@ -92,3 +92,15 @@ def test_periodic_staggered_energy_remains_bounded():
     assert result["finite_energy_history"]
     assert result["energy_max_over_initial"] < 1.12
     assert result["cfl"] < 0.5
+
+
+
+def test_collocated_and_staggered_3d_operator_dispersion_are_compared():
+    from dental_ae.elastic_interface_verification import compare_collocated_and_staggered_operators
+
+    rows=compare_collocated_and_staggered_operators((2.0,1.0,0.5),24.0)
+    assert len(rows)==6
+    for row in rows:
+        assert row["collocated_vs_symbol_error"]<1e-8
+        assert row["staggered_vs_symbol_error"]<1e-8
+        assert row["staggered_relative_error"]<row["collocated_relative_error"]
