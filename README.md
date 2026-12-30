@@ -56,6 +56,12 @@ python scripts/run_sensor_sensitivity.py --input research_outputs_v2 --events 3
 - `docs/methodology.md`: mathematical assumptions and validation boundaries.
 - `docs/idf_notes.md`: draft IDF evidence notes.
 
+## GitHub Actions experiment
+
+From the repository's **Actions** tab, select **Synthetic zirconia AE experiment**, choose a sample count, localisation subset and random seed, then run the workflow. It generates the v2 synthetic dataset, metrics, plots, trained models, localisation results, robustness results and sensor-subset sensitivity files, then uploads them as a downloadable workflow artifact (14-day retention).
+
+The workflow is manually triggered; pushing code does not automatically run the full experiment.
+
 ## Reproducibility
 
 The scripts accept fixed random seeds and export JSON/CSV summaries and figures. Keep configuration, code version, split strategy, and evidence limitations with every reported metric. Held-out synthetic events measure generalisation within the generator distribution, not independent physical validation.
