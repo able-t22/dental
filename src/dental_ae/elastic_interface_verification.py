@@ -1,0 +1,307 @@
+"""3-D interface, mode-conversion, free-surface and energy verification."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from .staggered_elastic_reference import (
+    StaggeredConfig3D,
+    StaggeredElasticFDTD3D,
+    isotropic_material,
+    normal_incidence_coefficients,
+    zoeppritz_psv,
+)
+
+
+def _two_materials():
+    m1 = isotropic_material(6030.0, 211.0e9, 0.312)
+    m2 = isotropic_material(1.12*6030.0, 0.72*211.0e9, 0.285)
+    return m1, m2
+
+
+def measure_normal_incidence_interface(
+    mode: str = "P",
+    nx: int = 180,
+    dx_mm: float = 1.0,
+    frequency_hz: float = 280.0e3,
+) -> dict:
+    """Measure reflected/transmitted particle velocity for a 3-D staggered-grid packet."""
+    if mode not in {"P", "SV"}:
+        raise ValueError("mode must be P or SV")
+    dx = dx_mm*1e-3
+    ny, nz = 4, 4
+    interface_i = nx//2
+    source_x, sigma_x = 20*dx, 5*dx
+    probe_left, probe_right = 48, interface_i+28
+    m1, m2 = _two_materials()
+    rho1, lam1, mu1 = m1
+    rho2, lam2, mu2 = m2
+    cp1, cs1 = np.sqrt((lam1+2*mu1)/rho1), np.sqrt(mu1/rho1)
+    cp2, cs2 = np.sqrt((lam2+2*mu2)/rho2), np.sqrt(mu2/rho2)
+    speed1, speed2 = (cp1,cp2) if mode=="P" else (cs1,cs2)
+    z1, z2 = rho1*speed1, rho2*speed2
+    expected_r = (z1-z2)/(z1+z2)
+    expected_t = 2*z1/(z1+z2)
+    t_inc = (probe_left*dx-source_x)/speed1
+    t_ref = ((interface_i*dx-source_x)+(interface_i-probe_left)*dx)/speed1
+    t_trans = ((interface_i*dx-source_x)/speed1
+               +(probe_right-interface_i)*dx/speed2)
+    stop_time = max(t_ref,t_trans)+4.0e-6
+    cfg = StaggeredConfig3D(
+        shape=(nx,ny,nz), dx_m=dx, density_kg_m3=rho1,
+        young_modulus_pa=211.0e9, poisson_ratio=0.312, cfl_target=0.25
+    )
+    steps = int(np.ceil(stop_time/cfg.dt_s))
+    component = 0 if mode=="P" else 2
+
+    def execute(with_interface: bool, point: int):
+        fields = None
+        solver = StaggeredElasticFDTD3D(cfg, fields)
+        if with_interface:
+            solver.set_two_layer_x(interface_i,m1,m2)
+        solver.initialize_plane_wave_packet(
+            mode,frequency_hz,source_x,sigma_x,kz_mode=0,amplitude_m=1.0e-9
+        )
+        trace = np.zeros(steps,dtype=float)
+        for it in range(steps):
+            solver.step()
+            trace[it] = (solver.vx[point,ny//2,nz//2] if component==0
+                         else solver.vz[point,ny//2,nz//2])
+        return trace
+
+    ref_left = execute(False,probe_left)
+    int_left = execute(True,probe_left)
+    ref_right = execute(False,probe_right)
+    int_right = execute(True,probe_right)
+    time = np.arange(steps)*cfg.dt_s
+
+    def peak(trace, centre, half_width=1.6e-6):
+        mask = np.abs(time-centre) <= half_width
+        if not np.any(mask):
+            raise RuntimeError("Measurement window lies outside the simulated trace")
+        return float(np.max(np.abs(trace[mask])))
+
+    incident = peak(ref_left,t_inc)
+    reflected_signal = int_left-ref_left
+    reflected = peak(reflected_signal,t_ref)
+    transmitted = peak(int_right,t_trans)
+    unimpeded = peak(ref_right,(probe_right*dx-source_x)/speed1)
+    measured_r = reflected/incident if incident>0 else float("nan")
+    measured_t = transmitted/unimpeded if unimpeded>0 else float("nan")
+    reference = normal_incidence_coefficients(rho1,speed1,rho2,speed2)
+    return {
+        "mode":mode,
+        "grid_shape":[nx,ny,nz],
+        "grid_spacing_mm":dx_mm,
+        "frequency_hz":frequency_hz,
+        "incident_arrival_us":t_inc*1e6,
+        "reflected_arrival_us":t_ref*1e6,
+        "transmitted_arrival_us":t_trans*1e6,
+        "measured_abs_particle_velocity_reflection":measured_r,
+        "measured_abs_particle_velocity_transmission":measured_t,
+        "analytic_signed_particle_velocity_reflection":expected_r,
+        "analytic_particle_velocity_transmission":expected_t,
+        "absolute_reflection_error":abs(measured_r-abs(expected_r)),
+        "absolute_transmission_error":abs(measured_t-expected_t),
+        "analytic_energy_balance":reference["energy_balance"],
+        "incident_peak_velocity_m_s":incident,
+        "reflection_peak_velocity_m_s":reflected,
+        "transmission_peak_velocity_m_s":transmitted,
+        "evidence_type":"synthetic staggered-grid normal-incidence experiment",
+    }
+
+
+def measure_free_surface_sh(
+    nx: int=8, ny: int=8, nz: int=80, dx_mm: float=1.0,
+    frequency_hz: float=200.0e3
+) -> dict:
+    """Measure SH particle-velocity reflection from the discrete traction-free z=0 face."""
+    dx=dx_mm*1e-3
+    cfg=StaggeredConfig3D(
+        shape=(nx,ny,nz),dx_m=dx,free_surface_top=True,cfl_target=0.25
+    )
+    solver=StaggeredElasticFDTD3D(cfg)
+    cs=cfg.cs_m_s
+    source_z=25*dx
+    receiver_k=10
+    sigma=3.0*dx
+    k=2.0*np.pi*frequency_hz/cs
+    zc=(np.arange(nz)+0.5)*dx
+    zf=np.arange(nz)*dx
+    envc=np.exp(-0.5*((zc-source_z)/sigma)**2)
+    envf=np.exp(-0.5*((zf-source_z)/sigma)**2)
+    velocity_amp=1.0e-3
+    # SH wave travels towards -z: sigma_xz / v_x = +rho*cS.
+    solver.vx[:]=velocity_amp*(envc*np.cos(k*zc))[None,None,:]
+    solver.sxz[:]=cfg.density_kg_m3*cs*velocity_amp*(envf*np.cos(k*zf))[None,None,:]
+    solver.sxz[:,:,0]=0.0
+    incident_time=(source_z-(receiver_k+0.5)*dx)/cs
+    reflected_time=(source_z+(receiver_k+0.5)*dx)/cs
+    stop_time=reflected_time+2.0e-6
+    steps=int(np.ceil(stop_time/cfg.dt_s))
+    trace=np.empty(steps,dtype=float)
+    energy=np.empty(steps,dtype=float)
+    for it in range(steps):
+        solver.step()
+        trace[it]=solver.vx[nx//2,ny//2,receiver_k]
+        energy[it]=solver.energy()
+    time=np.arange(steps)*cfg.dt_s
+    def max_window(center):
+        mask=np.abs(time-center)<1.0e-6
+        return float(np.max(np.abs(trace[mask])))
+    incident=max_window(incident_time)
+    reflected=max_window(reflected_time)
+    return {
+        "grid_shape":[nx,ny,nz],
+        "grid_spacing_mm":dx_mm,
+        "frequency_hz":frequency_hz,
+        "incident_arrival_us":incident_time*1e6,
+        "reflected_arrival_us":reflected_time*1e6,
+        "measured_abs_SH_velocity_reflection":reflected/(incident+1e-30),
+        "ideal_abs_SH_velocity_reflection":1.0,
+        "maximum_surface_traction":solver.maximum_top_traction(),
+        "energy_max_over_initial":float(np.max(energy)/(energy[0]+1e-30)),
+        "energy_final_over_initial":float(energy[-1]/(energy[0]+1e-30)),
+        "evidence_type":"synthetic traction-free staggered-grid SH reflection",
+    }
+
+
+def measure_oblique_mode_conversion(
+    incident_mode: str,
+    with_interface: bool = True,
+    nx: int=88, ny: int=4, nz: int=24, dx_mm: float=1.0,
+    frequency_hz: float=500.0e3
+) -> dict:
+    """Measure converted P/S content from a 3-D oblique packet, against homogeneous control."""
+    dx=dx_mm*1e-3
+    interface_i=44
+    m1,m2=_two_materials()
+    rho1,lam1,mu1=m1
+    rho2,lam2,mu2=m2
+    cfg=StaggeredConfig3D(
+        shape=(nx,ny,nz),dx_m=dx,density_kg_m3=rho1,
+        young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.25
+    )
+    source_x=12*dx
+    sigma_x=5*dx
+    solver=StaggeredElasticFDTD3D(cfg)
+    if with_interface:
+        solver.set_two_layer_x(interface_i,m1,m2)
+    init=solver.initialize_plane_wave_packet(
+        incident_mode,frequency_hz,source_x,sigma_x,kz_mode=1,amplitude_m=1.0e-9
+    )
+    # Stop after the reflected packet is travelling into the left half and the
+    # transmitted packet has entered the right half, but before periodic wraparound.
+    c1=init["cp_m_s"] if incident_mode=="P" else init["cs_m_s"]
+    horizontal_speed=c1*np.cos(np.radians(init["incident_angle_deg"]))
+    travel=(interface_i*dx-source_x)/max(horizontal_speed,1.0)
+    stop_time=travel+2.8e-6
+    steps=int(np.ceil(stop_time/cfg.dt_s))
+    for _ in range(steps):
+        solver.step()
+    div,curl=solver.psv_measures()
+    # The P/SV decomposition is evaluated in windows away from the interface and
+    # away from the initial source. A P wave is divergence-dominated; SV is curl-dominated.
+    left=slice(20,interface_i-3)
+    right=slice(interface_i+3,nx-5)
+    def e(a,region):
+        return float(np.sum(a[region,:,:]**2))
+    div_l,curl_l=e(div,left),e(curl,left)
+    div_r,curl_r=e(div,right),e(curl,right)
+    total=div_l+curl_l+div_r+curl_r+1e-30
+    converted="SV" if incident_mode=="P" else "P"
+    converted_energy=(curl_l+curl_r) if converted=="SV" else (div_l+div_r)
+    incident_energy=(div_l+div_r) if incident_mode=="P" else (curl_l+curl_r)
+    return {
+        "incident_mode":incident_mode,
+        "converted_mode":converted,
+        "with_interface":with_interface,
+        "incident_angle_deg":init["incident_angle_deg"],
+        "frequency_hz":frequency_hz,
+        "snapshot_time_us":steps*cfg.dt_s*1e6,
+        "left_divergence_energy_proxy":div_l,
+        "left_curl_energy_proxy":curl_l,
+        "right_divergence_energy_proxy":div_r,
+        "right_curl_energy_proxy":curl_r,
+        "converted_mode_fraction_of_div_curl_proxy":converted_energy/total,
+        "div_curl_total_proxy":total,
+        "evidence_type":"synthetic 3-D staggered-grid oblique interface packet",
+    }
+
+
+def run_3d_interface_verification(output_dir="elastic_interface_verification") -> dict:
+    out=Path(output_dir)
+    out.mkdir(parents=True,exist_ok=True)
+    normal_p=measure_normal_incidence_interface("P")
+    normal_sv=measure_normal_incidence_interface("SV")
+    free=measure_free_surface_sh()
+    oblique_p=measure_oblique_mode_conversion("P",True)
+    oblique_p_control=measure_oblique_mode_conversion("P",False)
+    oblique_sv=measure_oblique_mode_conversion("SV",True)
+    oblique_sv_control=measure_oblique_mode_conversion("SV",False)
+    # The 3-D P/SV conversion outputs are energy proxies. Compare interface cases
+    # with homogeneous controls; do not call them calibrated Zoeppritz coefficients.
+    mode_conversion=[
+        {"incident":"P","converted":"SV",
+         "interface_proxy":oblique_p["converted_mode_fraction_of_div_curl_proxy"],
+         "homogeneous_control_proxy":oblique_p_control["converted_mode_fraction_of_div_curl_proxy"]},
+        {"incident":"SV","converted":"P",
+         "interface_proxy":oblique_sv["converted_mode_fraction_of_div_curl_proxy"],
+         "homogeneous_control_proxy":oblique_sv_control["converted_mode_fraction_of_div_curl_proxy"]},
+    ]
+    # Analytic traction-continuity reference for the same two material parameter sets.
+    omega=2*np.pi*500.0e3
+    kz=2*np.pi/(24.0e-3)
+    zoeppritz={}
+    for mode in ("P","SV"):
+        z=zoeppritz_psv(omega,kz,mode,_two_materials()[0],_two_materials()[1])
+        zoeppritz[mode]={k: ({"real":v.real,"imag":v.imag} if isinstance(v,complex) else v)
+                         for k,v in z.items()}
+    report={
+        "evidence_type":"synthetic 3-D staggered-grid interface/free-surface numerical verification",
+        "reference_solver":"Independent 3-D velocity-stress staggered-grid isotropic elastic FDTD",
+        "normal_incidence_P":normal_p,
+        "normal_incidence_SV":normal_sv,
+        "free_surface_SH":free,
+        "oblique_P_incident":oblique_p,
+        "oblique_P_homogeneous_control":oblique_p_control,
+        "oblique_SV_incident":oblique_sv,
+        "oblique_SV_homogeneous_control":oblique_sv_control,
+        "mode_conversion_summary":mode_conversion,
+        "analytic_zoeppritz_psv":zoeppritz,
+        "limitations":[
+            "The independent reference is a research implementation of a 3-D staggered velocity-stress scheme; it is not an externally certified code.",
+            "The two-layer test is isotropic, welded and planar, with periodic lateral boundaries.",
+            "The 3-D mode-conversion fractions use divergence/curl field-energy proxies, not a calibrated P/S modal-flux decomposition.",
+            "The oblique simulations are narrow-band finite packets, not monochromatic plane waves.",
+            "The free-surface test is an SH packet at a flat top boundary; it does not represent complex milled cavity geometry.",
+            "The current interface simulations do not validate anisotropic zirconia, grain boundaries, attenuation, fracture-source physics, fixture/sensor coupling or actual milling.",
+            "Energy is a discrete diagnostic; the simple staggered update and free-surface ghost treatment require further independent verification."
+        ]
+    }
+    (out/"elastic_interface_verification.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+    rows=[
+        {"case":"normal_P",**{k:v for k,v in normal_p.items() if isinstance(v,(int,float))}},
+        {"case":"normal_SV",**{k:v for k,v in normal_sv.items() if isinstance(v,(int,float))}},
+        {"case":"free_surface_SH",**{k:v for k,v in free.items() if isinstance(v,(int,float))}},
+    ]
+    pd.DataFrame(rows).to_csv(out/"normal_interface_free_surface_metrics.csv",index=False)
+    pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
+    fig,ax=plt.subplots(figsize=(8,4.5))
+    labels=["P → SV","SV → P"]
+    interface=[r["interface_proxy"] for r in mode_conversion]
+    control=[r["homogeneous_control_proxy"] for r in mode_conversion]
+    x=np.arange(2)
+    ax.bar(x-.18,control,width=.36,label="Homogeneous control")
+    ax.bar(x+.18,interface,width=.36,label="Two-material interface")
+    ax.set_xticks(x,labels);ax.set_ylabel("Divergence/curl energy proxy fraction")
+    ax.set_title("Oblique 3-D mode-conversion diagnostic")
+    ax.grid(axis="y",alpha=.25);ax.legend();fig.tight_layout()
+    fig.savefig(out/"mode_conversion_diagnostic.png",dpi=170);plt.close(fig)
+    return report
