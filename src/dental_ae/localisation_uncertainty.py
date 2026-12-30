@@ -40,7 +40,7 @@ def leave_one_sensor_out_sensitivity(
 
     full_point, full_loss, full_details = localise_waveforms(
         signals, stock, config, grid_shape=grid_shape,
-        refinement_levels=refinement_levels,
+        refine=(refinement_levels > 0),
         exclude_center_mm=exclude_center_mm, exclude_radius_mm=exclude_radius_mm,
     )
     if n_sensors < 5:
@@ -58,7 +58,7 @@ def leave_one_sensor_out_sensitivity(
         mask[omitted_index] = False
         point, loss, _ = localise_waveforms(
             signals, stock, config, grid_shape=grid_shape,
-            sensor_mask=mask, refinement_levels=refinement_levels,
+            sensor_mask=mask, refine=(refinement_levels > 0),
             exclude_center_mm=exclude_center_mm, exclude_radius_mm=exclude_radius_mm,
         )
         subset_points.append(point)
