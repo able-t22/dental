@@ -59,7 +59,7 @@ jobs:
       - name: Upload Deepwave comparison
         uses: actions/upload-artifact@v4
         with:
-          name: deepwave-external-reference-\${{ github.run_number }}
+          name: deepwave-external-reference
           path: deepwave_reference_ci/
           if-no-files-found: error
           retention-days: 14
