@@ -60,7 +60,7 @@ This is technical draft material, not legal advice or a patentability opinion.
 
 ## Added 3D elastic-wave computational prototype
 
-A research prototype now advances a three-component displacement field under an isotropic Navier-Cauchy equation. It derives nominal P/S speeds from a configurable room-temperature Y-TZP reference set (NIST: density 6.03 g/cm³, Young's modulus 211 GPa, Poisson's ratio 0.312). A simplified tensile moment-tensor source uses a crack-plane normal to vary synthetic radiation/polarisation; contact and chatter have distinct source families.
+A research prototype now advances a three-component displacement field under an isotropic Navier-Cauchy equation. It derives nominal P/S speeds from a configurable room-temperature Y-TZP reference set ([NIST Y-TZP reference](https://srdata.nist.gov/CeramicDataPortal/Elasticity/ZrO2tY): density 6.03 g/cm³, Young's modulus 211 GPa, Poisson's ratio 0.312). A simplified tensile moment-tensor source uses a crack-plane normal to vary synthetic radiation/polarisation; contact and chatter have distinct source families.
 
 A separate experiment runner compares a reference-only model with a model trained across independently generated material and geometry domains. It reports event macro-F1, crack-source coordinate error, and heuristic tree-spread coverage diagnostics.
 
