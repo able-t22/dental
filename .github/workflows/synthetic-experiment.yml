@@ -54,6 +54,11 @@ jobs:
             --seed "${{ inputs.seed }}" \
             --train-per-class 4 \
             --test-per-class 3
+      - name: Run analytical and staggered-grid elastic verification
+        run: |
+          python scripts/run_elastic_verification.py \
+            --output elastic_verification \
+            --seed "${{ inputs.seed }}"
       - name: Run sensor-subset sensitivity analysis
         run: |
           python scripts/run_sensor_sensitivity.py \
@@ -68,5 +73,6 @@ jobs:
             research_outputs_v2/
             independent_validation/
             elastic_validation/
+            elastic_verification/
           if-no-files-found: error
           retention-days: 14
