@@ -16,3 +16,16 @@ def test_sensor_layout_scales_with_geometry_and_remains_distinct():
     assert len(cfg.sensors_mm) == 5
     assert len(set(cfg.sensors_mm)) == 5
     assert cfg.sensors_mm[1][0] > cfg.length_mm
+
+
+
+def test_small_cross_condition_validation_writes_metrics(tmp_path):
+    from dental_ae.elastic_validation import run_elastic_validation
+
+    result = run_elastic_validation(
+        output_dir=tmp_path, seed=19, train_per_class=2, test_per_class=1
+    )
+    assert result["evidence_type"] == "synthetic vector-elastodynamic cross-condition study"
+    assert len(result["metrics"]) == 4
+    assert (tmp_path / "elastic_cross_condition_validation.json").is_file()
+    assert (tmp_path / "elastic_cross_condition_metrics.csv").is_file()
