@@ -268,6 +268,7 @@ def run_deepwave_free_surface_reference(
             receivers={"x":receiver_locations},
             accuracy=accuracy,
             pml_width=[0,pml_width,pml_width,pml_width,pml_width,pml_width],
+            boundary=["rigid","pml","pml","pml","pml","pml"],
             pml_freq=frequency,
             surface_method="ivm",
             backend="auto",
