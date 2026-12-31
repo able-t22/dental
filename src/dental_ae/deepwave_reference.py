@@ -1097,9 +1097,10 @@ def compare_voxel_cavity_waveforms_with_deepwave(
                 "component": component,
                 "receiver": name,
                 "receiver_index_xyz": list(receiver_points[name]),
-                "receiver_index_zyx_deepwave": list(
+                "receiver_index_zyx_deepwave": [
+                    int(value) for value in
                     (receiver_locations_x if component == "vx" else receiver_locations_z)[j]
-                ),
+                ],
                 "first_arrival_gate_start_us": lo * cfg.dt_s * 1e6,
                 "first_arrival_gate_end_us": hi * cfg.dt_s * 1e6,
                 "same_temporal_step": bool(
