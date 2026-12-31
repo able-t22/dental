@@ -131,3 +131,5 @@ After correcting the oblique packet's staggered velocity sample locations, the C
 The matched Deepwave receiver placement now follows the recorded component axis: P-wave (v_x) receivers shift in x; SV-wave (v_z) receivers shift in z. The mapping is unit-tested; numerical agreement remains judged from the resulting trace metrics.
 
 The matched solver comparator now advances the in-repository staggered model at Deepwave's reported internal timestep and downsamples at the same internal-step ratio as Deepwave's output. Internal and output time steps are stored separately in the result JSON.
+
+The matched-wavefield comparison retains the full x propagation path and source/interface/receiver indices but reduces the transverse y/z grid to 16×16. The packets are normally incident and uniform across y/z, so this changes computational cost without reducing the tested x travel path; Deepwave retains a four-cell PML on the transverse faces.
