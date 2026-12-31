@@ -166,7 +166,7 @@ def test_voxelised_internal_void_enforces_zero_traction_and_bounded_energy():
     from dental_ae.elastic_interface_verification import measure_voxel_void_scattering
 
     result = measure_voxel_void_scattering(
-        nx=96, ny=16, nz=16, dx_mm=0.5, steps=1100
+        nx=96, ny=16, nz=16, dx_mm=0.5, steps=3300
     )
     assert result["flat_energy_history_finite"]
     assert result["void_energy_history_finite"]
