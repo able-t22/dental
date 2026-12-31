@@ -785,7 +785,14 @@ def compare_staggered_solver_finite_slot_with_deepwave(
     # velocity at several positions near the packet. Deepwave's first vx sample
     # is at t=-dt/2 and should read back the supplied vx_0 state exactly.
     readback_indices_x = [source_x, source_x + 4, source_x + 8]
-    combined_receiver_indices_x = receiver_indices_x + readback_indices_x
+    # A diagnostic anchor just outside the smaller "already PML-padded"
+    # interpretation forces Deepwave to treat the supplied [nz,ny,nx]
+    # fields as the unpadded model region. Without this, the shape is
+    # ambiguous and Deepwave prefers the smaller padded interpretation.
+    domain_extent_anchor_x = nx - 2
+    combined_receiver_indices_x = (
+        receiver_indices_x + readback_indices_x + [domain_extent_anchor_x]
+    )
     receiver_zyx = [
         staggered_receiver_index_to_deepwave("P", (cz, cy, x))
         for x in combined_receiver_indices_x
@@ -948,6 +955,10 @@ def compare_staggered_solver_finite_slot_with_deepwave(
         "accuracy": accuracy,
         "boundary_conditions_deepwave": "PML on all six outer faces",
         "pml_width_deepwave": pml,
+        "deepwave_resolved_origin": list(out.info.origin),
+        "deepwave_resolved_extent": list(out.info.extent),
+        "deepwave_resolved_pml_width": list(out.info.pml_width),
+        "domain_extent_anchor_x_index": domain_extent_anchor_x,
         "geometry": {
             "type": "finite three-dimensional rectangular voxel cavity",
             "slot_x_indices": [slot_x0, slot_x1],
@@ -968,12 +979,17 @@ def compare_staggered_solver_finite_slot_with_deepwave(
         "receiver_rows": result_rows,
         "initial_state_receiver_readback": readback_rows,
         "initial_state_receiver_readback_relative_l2_error": initial_readback_relative_l2,
+        "initial_state_readback_pass": bool(initial_readback_relative_l2 < 1e-5),
         "local_energy_max_over_initial": energy_ratio,
         "local_energy_finite": bool(np.isfinite(local_energy).all()),
         "overall_waveform_match_status": (
             "agreement_on_all_receivers"
-            if all(row["match_status"] == "good_trace_agreement" for row in result_rows)
-            else "NOT_VALIDATED: one_or_more_receiver_waveforms_disagree"
+            if (
+                all(row["match_status"] == "good_trace_agreement" for row in result_rows)
+                and initial_readback_relative_l2 < 1e-5
+                and list(out.info.extent) == [nz, ny, nx]
+            )
+            else "NOT_VALIDATED: waveform_timing_or_initial_state_mismatch"
         ),
         "limitations": [
             "The cavity is a finite rectangular voxel void; it is not a measured or curved dental milling cavity.",
