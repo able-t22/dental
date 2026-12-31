@@ -88,11 +88,15 @@ def measure_voxel_void_scattering(
         shape=(nx,ny,nz),dx_m=dx,density_kg_m3=6030.0,
         young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.05
     )
-    if geometry not in {"finite_slot","planar_slab"}:
-        raise ValueError("geometry must be 'finite_slot' or 'planar_slab'")
+    if geometry not in {"finite_slot","planar_slab","two_face_slot"}:
+        raise ValueError("geometry must be 'finite_slot', 'two_face_slot' or 'planar_slab'")
     slot_x=(40,56)
-    slot_y=(4,12) if geometry=="finite_slot" else (0,ny)
-    slot_z=(4,12) if geometry=="finite_slot" else (0,nz)
+    if geometry=="finite_slot":
+        slot_y,slot_z=(4,12),(4,12)
+    elif geometry=="two_face_slot":
+        slot_y,slot_z=(4,12),(0,nz)
+    else:
+        slot_y,slot_z=(0,ny),(0,nz)
     source_x_index=20
     receiver_x_index=75
     receiver_y,receiver_z=ny//2,nz//2
@@ -529,6 +533,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         measure_heterogeneous_energy_stability("SV"),
     ]
     voxel_void=measure_voxel_void_scattering()
+    voxel_two_face=measure_voxel_void_scattering(geometry="two_face_slot")
     operator_comparison=compare_collocated_and_staggered_operators()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
@@ -567,6 +572,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "periodic_energy_stability":periodic_energy,
         "heterogeneous_interface_energy_stability":heterogeneous_energy,
         "voxel_void_scattering":voxel_void,
+        "voxel_two_face_scattering":voxel_two_face,
         "operator_dispersion_comparison":operator_comparison,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
@@ -595,6 +601,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
     pd.DataFrame(heterogeneous_energy).to_csv(out/"heterogeneous_energy_metrics.csv",index=False)
     pd.DataFrame([voxel_void]).to_csv(out/"voxel_void_scattering_metrics.csv",index=False)
+    pd.DataFrame([voxel_two_face]).to_csv(out/"voxel_two_face_scattering_metrics.csv",index=False)
     pd.DataFrame(operator_comparison).to_csv(out/"operator_dispersion_comparison.csv",index=False)
     comp_frame=pd.DataFrame(operator_comparison)
     fig,ax=plt.subplots(figsize=(8,4.5))
