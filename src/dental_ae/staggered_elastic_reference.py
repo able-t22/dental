@@ -177,6 +177,7 @@ class StaggeredElasticFDTD3D:
             if min(float(np.min(self.rho)), float(np.min(self.lam)),
                    float(np.min(self.mu))) <= 0:
                 raise ValueError("All material fields must be positive")
+        self.solid_mask = np.ones(config.shape, dtype=bool)
         self._build_staggered_materials()
         self.vx = np.zeros(config.shape, dtype=float)
         self.vy = np.zeros(config.shape, dtype=float)
@@ -193,22 +194,93 @@ class StaggeredElasticFDTD3D:
         return len(values)/sum(1.0/v for v in values)
 
     def _build_staggered_materials(self):
+        """Build face/edge material values and solid masks for a voxelised free boundary."""
         r = self.rho
-        self.rho_x = 0.5*(r+np.roll(r, 1, axis=0))
-        self.rho_y = 0.5*(r+np.roll(r, 1, axis=1))
-        self.rho_z = 0.5*(r+np.roll(r, 1, axis=2))
-        # Harmonic shear-modulus averaging at edge locations across material jumps.
-        m = self.mu
-        inv = 1.0/m
-        self.mu_xy = 4.0/(inv+np.roll(inv,1,0)+np.roll(inv,1,1)+np.roll(np.roll(inv,1,0),1,1))
-        self.mu_xz = 4.0/(inv+np.roll(inv,1,0)+np.roll(inv,1,2)+np.roll(np.roll(inv,1,0),1,2))
-        self.mu_yz = 4.0/(inv+np.roll(inv,1,1)+np.roll(inv,1,2)+np.roll(np.roll(inv,1,1),1,2))
-        self.max_cp = float(np.sqrt(np.max((self.lam+2*self.mu)/self.rho)))
-        # Recompute dt after each material assignment so the fastest layer sets stability.
+        solid = self.solid_mask
+
+        left_x, right_x = np.roll(solid, 1, axis=0), solid
+        left_y, right_y = np.roll(solid, 1, axis=1), solid
+        left_z, right_z = np.roll(solid, 1, axis=2), solid
+        self.solid_face_x = left_x | right_x
+        self.solid_face_y = left_y | right_y
+        self.solid_face_z = left_z | right_z
+
+        rho_left_x = np.roll(r, 1, axis=0)
+        rho_left_y = np.roll(r, 1, axis=1)
+        rho_left_z = np.roll(r, 1, axis=2)
+        self.rho_x = np.where(
+            left_x & right_x, 0.5*(rho_left_x+r),
+            np.where(left_x, rho_left_x, np.where(right_x, r, 1.0))
+        )
+        self.rho_y = np.where(
+            left_y & right_y, 0.5*(rho_left_y+r),
+            np.where(left_y, rho_left_y, np.where(right_y, r, 1.0))
+        )
+        self.rho_z = np.where(
+            left_z & right_z, 0.5*(rho_left_z+r),
+            np.where(left_z, rho_left_z, np.where(right_z, r, 1.0))
+        )
+
+        # A shear edge is active only when all four adjacent cells are solid.
+        self.solid_edge_xy = (
+            solid & np.roll(solid,1,0) & np.roll(solid,1,1)
+            & np.roll(np.roll(solid,1,0),1,1)
+        )
+        self.solid_edge_xz = (
+            solid & np.roll(solid,1,0) & np.roll(solid,1,2)
+            & np.roll(np.roll(solid,1,0),1,2)
+        )
+        self.solid_edge_yz = (
+            solid & np.roll(solid,1,1) & np.roll(solid,1,2)
+            & np.roll(np.roll(solid,1,1),1,2)
+        )
+
+        # Harmonic shear-modulus averaging; inactive edges are masked in the update.
+        inv = 1.0/self.mu
+        self.mu_xy = 4.0/(inv+np.roll(inv,1,0)+np.roll(inv,1,1)
+                           +np.roll(np.roll(inv,1,0),1,1))
+        self.mu_xz = 4.0/(inv+np.roll(inv,1,0)+np.roll(inv,1,2)
+                           +np.roll(np.roll(inv,1,0),1,2))
+        self.mu_yz = 4.0/(inv+np.roll(inv,1,1)+np.roll(inv,1,2)
+                           +np.roll(np.roll(inv,1,1),1,2))
+
+        speeds_sq = (self.lam+2*self.mu)/self.rho
+        self.max_cp = float(np.sqrt(np.max(speeds_sq[solid])))
+        # Recompute dt after material assignment so the fastest solid cell sets stability.
         self.dt = self.cfg.cfl_target*self.dx/(np.sqrt(3.0)*self.max_cp)
         self.actual_cfl = self.max_cp*self.dt*np.sqrt(3.0)/self.dx
         if self.actual_cfl >= 0.5:
             raise ValueError("Configured time step exceeds the conservative CFL guard")
+
+    def _apply_solid_mask_to_wavefields(self):
+        """Set stresses in void cells and shear stresses on free edges to zero."""
+        if not hasattr(self, "sxx"):
+            return
+        self.sxx[~self.solid_mask] = 0.0
+        self.syy[~self.solid_mask] = 0.0
+        self.szz[~self.solid_mask] = 0.0
+        self.sxy[~self.solid_edge_xy] = 0.0
+        self.sxz[~self.solid_edge_xz] = 0.0
+        self.syz[~self.solid_edge_yz] = 0.0
+        self.vx[~self.solid_face_x] = 0.0
+        self.vy[~self.solid_face_y] = 0.0
+        self.vz[~self.solid_face_z] = 0.0
+
+    def set_solid_mask(self, solid_mask):
+        """Set solid cells; void-adjacent normal faces use odd ghost stress and shear edges are traction-free.
+
+        The mask is a staircase, voxelised free-boundary approximation. Material
+        properties remain positive in void cells for arithmetic; stresses there
+        are clamped to zero and face/edge updates use the mask.
+        """
+        mask = np.asarray(solid_mask, dtype=bool)
+        if mask.shape != self.cfg.shape:
+            raise ValueError("solid_mask must match the configured 3-D grid shape")
+        if not np.any(mask):
+            raise ValueError("At least one solid cell is required")
+        self.solid_mask = mask.copy()
+        self._build_staggered_materials()
+        self._apply_solid_mask_to_wavefields()
 
     def set_two_layer_x(self, interface_index: int,
                         material_1: tuple[float,float,float],
@@ -312,6 +384,7 @@ class StaggeredElasticFDTD3D:
         self.sxz[:] = np.broadcast_to((mu_edge_xz*(dux_dz+duz_dx))[:,None,:],self.cfg.shape)
         self.sxy.fill(0.0)
         self.syz.fill(0.0)
+        self._apply_solid_mask_to_wavefields()
         return {
             "mode": mode, "frequency_hz": float(frequency_hz),
             "kx_rad_m": kx, "kz_rad_m": kz, "wavenumber_rad_m": k,
@@ -322,15 +395,41 @@ class StaggeredElasticFDTD3D:
     def step(self):
         d, dt = self.dx, self.dt
         # Momentum equations: stress divergence at velocity locations.
-        dvx = ((self.sxx-np.roll(self.sxx,1,axis=0))
+        # At a solid/void face, odd-reflect the normal stress into a ghost cell,
+        # giving a doubled one-sided gradient and zero normal traction at the face.
+        left_x, left_y, left_z = (
+            np.roll(self.solid_mask,1,axis=0),
+            np.roll(self.solid_mask,1,axis=1),
+            np.roll(self.solid_mask,1,axis=2),
+        )
+        d_sxx = self.sxx-np.roll(self.sxx,1,axis=0)
+        d_syy = self.syy-np.roll(self.syy,1,axis=1)
+        d_szz = self.szz-np.roll(self.szz,1,axis=2)
+        only_right_x = (~left_x) & self.solid_mask
+        only_left_x = left_x & (~self.solid_mask)
+        only_right_y = (~left_y) & self.solid_mask
+        only_left_y = left_y & (~self.solid_mask)
+        only_right_z = (~left_z) & self.solid_mask
+        only_left_z = left_z & (~self.solid_mask)
+        d_sxx[only_right_x] = 2.0*self.sxx[only_right_x]
+        d_sxx[only_left_x] = -2.0*np.roll(self.sxx,1,axis=0)[only_left_x]
+        d_syy[only_right_y] = 2.0*self.syy[only_right_y]
+        d_syy[only_left_y] = -2.0*np.roll(self.syy,1,axis=1)[only_left_y]
+        d_szz[only_right_z] = 2.0*self.szz[only_right_z]
+        d_szz[only_left_z] = -2.0*np.roll(self.szz,1,axis=2)[only_left_z]
+        d_sxx[~self.solid_face_x] = 0.0
+        d_syy[~self.solid_face_y] = 0.0
+        d_szz[~self.solid_face_z] = 0.0
+
+        dvx = (d_sxx
                +(np.roll(self.sxy,-1,axis=1)-self.sxy)
                +(np.roll(self.sxz,-1,axis=2)-self.sxz))/d
         dvy = ((self.sxy-np.roll(self.sxy,1,axis=0))
-               +(self.syy-np.roll(self.syy,1,axis=1))
+               +d_syy
                +(np.roll(self.syz,-1,axis=2)-self.syz))/d
         dvz = ((np.roll(self.sxz,-1,axis=0)-self.sxz)
                +(np.roll(self.syz,-1,axis=1)-self.syz)
-               +(self.szz-np.roll(self.szz,1,axis=2)))/d
+               +d_szz)/d
         if self.cfg.free_surface_top:
             # Odd ghost reflection of sigma_zz about z=0 gives zero surface
             # normal traction and a doubled first-centre gradient at vz(z=0).
@@ -339,6 +438,9 @@ class StaggeredElasticFDTD3D:
         self.vx += dt*dvx/self.rho_x
         self.vy += dt*dvy/self.rho_y
         self.vz += dt*dvz/self.rho_z
+        self.vx[~self.solid_face_x] = 0.0
+        self.vy[~self.solid_face_y] = 0.0
+        self.vz[~self.solid_face_z] = 0.0
 
         # Strain-rate tensor at normal-stress centres and shear-stress edges.
         exx = (np.roll(self.vx,-1,axis=0)-self.vx)/d
@@ -348,6 +450,9 @@ class StaggeredElasticFDTD3D:
         self.sxx += dt*(self.lam*tr+2*self.mu*exx)
         self.syy += dt*(self.lam*tr+2*self.mu*eyy)
         self.szz += dt*(self.lam*tr+2*self.mu*ezz)
+        self.sxx[~self.solid_mask] = 0.0
+        self.syy[~self.solid_mask] = 0.0
+        self.szz[~self.solid_mask] = 0.0
 
         gxy = ((self.vx-np.roll(self.vx,1,axis=1))
                +(self.vy-np.roll(self.vy,1,axis=0)))/d
@@ -358,6 +463,9 @@ class StaggeredElasticFDTD3D:
         self.sxy += dt*self.mu_xy*gxy
         self.sxz += dt*self.mu_xz*gxz
         self.syz += dt*self.mu_yz*gyz
+        self.sxy[~self.solid_edge_xy] = 0.0
+        self.sxz[~self.solid_edge_xz] = 0.0
+        self.syz[~self.solid_edge_yz] = 0.0
         if self.cfg.free_surface_top:
             # Shear tractions on the z=0 face are enforced exactly.
             self.sxz[:,:,0] = 0.0
