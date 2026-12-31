@@ -532,8 +532,9 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         measure_heterogeneous_energy_stability("P"),
         measure_heterogeneous_energy_stability("SV"),
     ]
-    voxel_void=measure_voxel_void_scattering()
+    voxel_slab=measure_voxel_void_scattering(geometry="planar_slab")
     voxel_two_face=measure_voxel_void_scattering(geometry="two_face_slot")
+    voxel_void=measure_voxel_void_scattering(geometry="finite_slot")
     operator_comparison=compare_collocated_and_staggered_operators()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
@@ -571,8 +572,9 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "free_surface_SH":free,
         "periodic_energy_stability":periodic_energy,
         "heterogeneous_interface_energy_stability":heterogeneous_energy,
-        "voxel_void_scattering":voxel_void,
+        "voxel_planar_slab_scattering":voxel_slab,
         "voxel_two_face_scattering":voxel_two_face,
+        "voxel_void_scattering":voxel_void,
         "operator_dispersion_comparison":operator_comparison,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
@@ -600,8 +602,9 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     pd.DataFrame(rows).to_csv(out/"normal_interface_free_surface_metrics.csv",index=False)
     pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
     pd.DataFrame(heterogeneous_energy).to_csv(out/"heterogeneous_energy_metrics.csv",index=False)
-    pd.DataFrame([voxel_void]).to_csv(out/"voxel_void_scattering_metrics.csv",index=False)
+    pd.DataFrame([voxel_slab]).to_csv(out/"voxel_planar_slab_scattering_metrics.csv",index=False)
     pd.DataFrame([voxel_two_face]).to_csv(out/"voxel_two_face_scattering_metrics.csv",index=False)
+    pd.DataFrame([voxel_void]).to_csv(out/"voxel_void_scattering_metrics.csv",index=False)
     pd.DataFrame(operator_comparison).to_csv(out/"operator_dispersion_comparison.csv",index=False)
     comp_frame=pd.DataFrame(operator_comparison)
     fig,ax=plt.subplots(figsize=(8,4.5))
