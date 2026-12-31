@@ -80,6 +80,7 @@ def measure_voxel_void_scattering(
     dx_mm: float=0.5,
     frequency_hz: float=300.0e3,
     steps: int=3300,
+    geometry: str="finite_slot",
 ) -> dict:
     """Compare P-packet receiver traces with and without a voxelised internal void."""
     dx=dx_mm*1e-3
@@ -87,9 +88,11 @@ def measure_voxel_void_scattering(
         shape=(nx,ny,nz),dx_m=dx,density_kg_m3=6030.0,
         young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.05
     )
+    if geometry not in {"finite_slot","planar_slab"}:
+        raise ValueError("geometry must be 'finite_slot' or 'planar_slab'")
     slot_x=(40,56)
-    slot_y=(4,12)
-    slot_z=(4,12)
+    slot_y=(4,12) if geometry=="finite_slot" else (0,ny)
+    slot_z=(4,12) if geometry=="finite_slot" else (0,nz)
     source_x_index=20
     receiver_x_index=75
     receiver_y,receiver_z=ny//2,nz//2
@@ -108,10 +111,16 @@ def measure_voxel_void_scattering(
         initial_energy=solver.energy()
         trace=np.empty(steps,dtype=float)
         energy=np.empty(steps,dtype=float)
+        checkpoints=[]
         for n in range(steps):
             solver.step()
             trace[n]=solver.vx[receiver_x_index,receiver_y,receiver_z]
             energy[n]=solver.energy()
+            if (n+1)%100==0:
+                checkpoints.append({
+                    "step":n+1,
+                    "energy_over_initial":float(energy[n]/(initial_energy+1e-30))
+                })
         return {
             "trace":trace,
             "energy":energy,
@@ -121,6 +130,7 @@ def measure_voxel_void_scattering(
             "minimum_energy_ratio":float(np.min(energy)/(initial_energy+1e-30)),
             "finite_energy":bool(np.isfinite(energy).all()),
             "surface_traction_residual":solver.maximum_voxel_mask_surface_traction(),
+            "energy_checkpoints":checkpoints,
         }
 
     flat=run(False)
@@ -132,6 +142,7 @@ def measure_voxel_void_scattering(
     peak_void=float(np.max(np.abs(void_trace)))
     return {
         "evidence_type":"synthetic in-repository voxelised internal free-surface scattering test",
+        "geometry":geometry,
         "grid_shape":[nx,ny,nz],
         "grid_spacing_mm":dx_mm,
         "frequency_hz":frequency_hz,
@@ -156,6 +167,8 @@ def measure_voxel_void_scattering(
         "flat_energy_max_over_initial":flat["maximum_energy_ratio"],
         "void_energy_max_over_initial":void["maximum_energy_ratio"],
         "void_energy_min_over_initial":void["minimum_energy_ratio"],
+        "flat_energy_checkpoints":flat["energy_checkpoints"],
+        "void_energy_checkpoints":void["energy_checkpoints"],
         "flat_energy_history_finite":flat["finite_energy"],
         "void_energy_history_finite":void["finite_energy"],
         "voxel_mask_surface_traction_residual":void["surface_traction_residual"],
