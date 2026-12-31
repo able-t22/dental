@@ -129,3 +129,5 @@ The Deepwave initial-state mapping has been generalized to all 3-D velocity and 
 After correcting the oblique packet's staggered velocity sample locations, the CI run (37 tests passed) measured interface-to-homogeneous-control ratios of 2.64 for P-to-SV converted-field proxy (0.02766 versus 0.01050) and 2.70 for SV-to-P (0.01649 versus 0.00612). These are divergence/curl field-energy proxies, not calibrated modal fluxes or experimentally measured conversion coefficients.
 
 The matched Deepwave receiver placement now follows the recorded component axis: P-wave (v_x) receivers shift in x; SV-wave (v_z) receivers shift in z. The mapping is unit-tested; numerical agreement remains judged from the resulting trace metrics.
+
+The matched solver comparator now advances the in-repository staggered model at Deepwave's reported internal timestep and downsamples at the same internal-step ratio as Deepwave's output. Internal and output time steps are stored separately in the result JSON.
