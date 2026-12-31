@@ -356,14 +356,20 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
     outdir.mkdir(parents=True,exist_ok=True)
     interface=run_deepwave_interface_reference(outdir,**kwargs)
     surface=run_deepwave_free_surface_reference(outdir,**kwargs)
-    matched=compare_staggered_solver_wavefields_with_deepwave(outdir)
+    matched_homogeneous=compare_staggered_solver_wavefields_with_deepwave(
+        outdir/"matched_homogeneous",two_layer_model=False
+    )
+    matched_interface=compare_staggered_solver_wavefields_with_deepwave(
+        outdir/"matched_interface",two_layer_model=True
+    )
     report={
         "evidence_type":"synthetic external full-3D staggered-grid elastic reference suite",
         "third_party_solver":"Deepwave",
         "version":interface["external_solver_version"],
         "normal_incidence_interface":interface,
         "traction_free_SH_surface":surface,
-        "matched_in_repo_solver_wavefield_comparison":matched,
+        "matched_homogeneous_wavefield_control":matched_homogeneous,
+        "matched_two_layer_wavefield_comparison":matched_interface,
         "limitations":[
             "Independent external solver comparison is restricted to the specified planar two-layer and flat-surface cases.",
             "No external-model comparison for irregular dental milling geometry or crack-source fracture physics has yet been performed.",
@@ -406,8 +412,13 @@ def compare_staggered_solver_wavefields_with_deepwave(
     dx_mm: float=0.5,
     steps: int=1600,
     accuracy: int=2,
+    two_layer_model: bool=True,
 ) -> dict:
-    """Compare matched initial P/SV wavefields in the in-repo and Deepwave 3-D solvers."""
+    """Compare matched initial P/SV wavefields in the in-repo and Deepwave 3-D solvers.
+
+    A homogeneous control (two_layer_model=False) isolates bulk propagation
+    from material-interface averaging and scattering differences.
+    """
     try:
         import torch
         import deepwave
@@ -437,7 +448,8 @@ def compare_staggered_solver_wavefields_with_deepwave(
 
     for mode in ("P","SV"):
         solver=StaggeredElasticFDTD3D(cfg)
-        solver.set_two_layer_x(interface_index,m1,m2)
+        if two_layer_model:
+            solver.set_two_layer_x(interface_index,m1,m2)
         initial=solver.initialize_plane_wave_packet(
             mode,frequency,source_x_m,sigma_x,kz_mode=0,amplitude_m=1.0e-9
         )
@@ -513,8 +525,9 @@ def compare_staggered_solver_wavefields_with_deepwave(
             v1=cfg.cp_m_s if mode=="P" else cfg.cs_m_s
             v2=(np.sqrt((m2[1]+2*m2[2])/m2[0]) if mode=="P"
                 else np.sqrt(m2[2]/m2[0]))
-            travel=layered_first_arrival_time_s(
-                source_x_index,index,interface_index,dx,v1,v2
+            travel=(
+                layered_first_arrival_time_s(source_x_index,index,interface_index,dx,v1,v2)
+                if two_layer_model else abs(index-source_x_index)*dx/v1
             )
             centre_sample=int(round(travel/cfg.dt_s))
             half_window=int(round(1.5e-6/cfg.dt_s))
@@ -575,7 +588,10 @@ def compare_staggered_solver_wavefields_with_deepwave(
             "deepwave_left":deepwave_aligned[0],
             "in_repo_right":local_trace[1],
             "deepwave_right":deepwave_aligned[1],
-        }).to_csv(outdir/f"deepwave_matched_{mode.lower()}_traces.csv",index=False)
+        }).to_csv(
+            outdir/f"deepwave_matched_{'interface' if two_layer_model else 'homogeneous'}_{mode.lower()}_traces.csv",
+            index=False
+        )
 
     report={
         "evidence_type":"matched initial-wavefield comparison of two independent-in-implementation 3-D staggered elastic solvers",
@@ -583,7 +599,8 @@ def compare_staggered_solver_wavefields_with_deepwave(
         "external_solver_version":getattr(deepwave,"__version__","unknown"),
         "grid_shape_xyz":[nx,ny,nz],
         "grid_spacing_mm":dx_mm,
-        "interface_index_x":interface_index,
+        "material_model":"two_layer_planar_interface" if two_layer_model else "homogeneous",
+        "interface_index_x":interface_index if two_layer_model else None,
         "source_index_x":source_x_index,
         "receiver_indices_x":receiver_indices,
         "steps":steps,
