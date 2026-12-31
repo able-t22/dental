@@ -387,23 +387,40 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
 
 
 def align_inrepo_staggered_state_to_deepwave(state: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """Re-index x-face fields from the in-repo convention to Deepwave's convention.
+    """Re-index all staggered components from the local origin to Deepwave's.
 
-    All arrays are expected in Deepwave's [z,y,x] axis order. The local solver
-    stores x-face fields at x=i*dx; Deepwave stores them at x=(i+1/2)*dx
-    relative to its normal-stress node origin. The equivalent samples therefore
-    move one integer index toward negative Deepwave x. The unused final edge
-    column is set to zero rather than wrapped.
+    Arrays use [z,y,x] order. The local scheme places each velocity component
+    on the negative face of its corresponding cell, while Deepwave places it
+    on the positive face relative to its normal-stress node origin. Therefore
+    vx, vy and vz shift by one index along x, y and z respectively; each shear
+    stress shifts along both axes on which it is face-staggered. Unused final
+    edge planes are zero-filled rather than periodically wrapped.
     """
     mapped={name:np.asarray(value).copy() for name,value in state.items()}
-    for name in ("vx_0","sigmaxy_0","sigmaxz_0"):
-        if name in mapped:
-            field=mapped[name]
-            if field.ndim!=3:
-                raise ValueError(f"{name} must be a 3-D [z,y,x] array")
-            shifted=np.zeros_like(field)
-            shifted[..., :-1]=field[..., 1:]
-            mapped[name]=shifted
+    face_axes={
+        "vx_0":(2,),
+        "vy_0":(1,),
+        "vz_0":(0,),
+        "sigmaxy_0":(2,1),
+        "sigmaxz_0":(2,0),
+        "sigmayz_0":(1,0),
+    }
+    for name,axes in face_axes.items():
+        if name not in mapped:
+            continue
+        field=mapped[name]
+        if field.ndim!=3:
+            raise ValueError(f"{name} must be a 3-D [z,y,x] array")
+        aligned=field
+        for axis in axes:
+            shifted=np.zeros_like(aligned)
+            dst=[slice(None)]*3
+            src=[slice(None)]*3
+            dst[axis]=slice(None,-1)
+            src[axis]=slice(1,None)
+            shifted[tuple(dst)]=aligned[tuple(src)]
+            aligned=shifted
+        mapped[name]=aligned
     return mapped
 
 def compare_staggered_solver_wavefields_with_deepwave(
