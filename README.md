@@ -165,3 +165,9 @@ Matched Deepwave receiver coordinates are also component-specific: P comparison 
 For matched wavefield comparison, the in-repository solver now advances at Deepwave's reported internal time step and records after the same number of internal substeps per output sample. This avoids comparing a single local update against a Deepwave output sample that represents multiple internal updates. The JSON records both internal and output timesteps separately.
 
 The matched-wavefield comparison retains the full x propagation path and source/interface/receiver indices but reduces the transverse y/z grid to 16×16. The packets are normally incident and uniform across y/z, so this changes computational cost without reducing the tested x travel path; Deepwave retains a four-cell PML on the transverse faces.
+
+## In-repository voxelised internal free-boundary prototype
+
+The in-repository 3-D staggered solver now accepts a Boolean solid-cell mask through `StaggeredElasticFDTD3D.set_solid_mask()`. It supports a staircase voxelised void/cavity inside the solid: normal traction is imposed with an odd ghost-stress extension at solid/void faces; shear stresses on edge locations touching any void cell are set to zero; velocities in fully void faces are suppressed. A synthetic P-packet run compares a receiver trace with and without a rectangular internal void and records energy-history ratios and the discrete shear-traction residual.
+
+This is a prototype for voxelised internal free surfaces, not a high-order cut-cell or curved-boundary solver. The normal traction is enforced by the ghost rule, while the reported internal surface residual directly measures the masked shear components. The rectangular internal void is not yet a CAD/toolpath-derived milled geometry; physical crack faces and measured zirconia are not represented.
