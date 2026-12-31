@@ -266,14 +266,23 @@ class StaggeredElasticFDTD3D:
         phase_c = kx*xx_c+kz*zz_c
         phase_f = kx*xx_f+kz*zz_f
 
-        # Velocities occupy their respective faces. The field is constant in y.
+        # Velocity components occupy their own staggered faces:
+        # vx is x-face / z-cell-centre, while vz is x-cell-centre / z-face.
+        # Sampling both on (x-face,z-face) or (x-centre,z-centre) would
+        # introduce a half-cell phase error for oblique propagation.
+        xx_vx, zz_vx = np.meshgrid(fx, iz, indexing="ij")
+        xx_vz, zz_vz = np.meshgrid(ix, fz, indexing="ij")
+        env_vx = np.exp(-0.5*((xx_vx-source_x_m)/sigma_x_m)**2)
+        env_vz = np.exp(-0.5*((xx_vz-source_x_m)/sigma_x_m)**2)
+        phase_vx = kx*xx_vx + kz*zz_vx
+        phase_vz = kx*xx_vz + kz*zz_vz
         self.vx[:] = np.broadcast_to(
-            -omega*amplitude_m*px*env_f[:,None,:]*np.cos(phase_f)[:,None,:],
+            -omega*amplitude_m*px*env_vx[:,None,:]*np.cos(phase_vx)[:,None,:],
             self.cfg.shape
         )
         self.vy.fill(0.0)
         self.vz[:] = np.broadcast_to(
-            -omega*amplitude_m*pz*env_c[:,None,:]*np.cos(phase_c)[:,None,:],
+            -omega*amplitude_m*pz*env_vz[:,None,:]*np.cos(phase_vz)[:,None,:],
             self.cfg.shape
         )
 
