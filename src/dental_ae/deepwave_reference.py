@@ -410,7 +410,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
     ny: int=32,
     nz: int=32,
     dx_mm: float=0.5,
-    steps: int=1600,
+    steps: int=3200,
     accuracy: int=2,
     two_layer_model: bool=True,
 ) -> dict:
@@ -435,7 +435,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
     rho1,lam1,mu1=m1
     cfg=StaggeredConfig3D(
         shape=(nx,ny,nz),dx_m=dx,density_kg_m3=rho1,
-        young_modulus_pa=211e9,poisson_ratio=0.312,cfl_target=0.20
+        young_modulus_pa=211e9,poisson_ratio=0.312,cfl_target=0.10
     )
     interface_index=80
     source_x_index=20
@@ -613,6 +613,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
         "interpretation_limitations":[
             "The external solver receives the same discretely initialized wavefield and same material arrays as the in-repository staggered solver.",
             "Deepwave uses PML boundaries while the in-repository solver has periodic boundaries; the chosen time window is before x-boundary wraparound, and the wavefield is uniform across y/z.",
+            "The local solver and Deepwave both use the same requested 4.13 ns-scale time step (CFL target 0.10); Deepwave step_ratio is reported to confirm it did not silently substep.",
             "The current local solver is second-order in space; Deepwave is called with second-order accuracy for closer stencil matching.",
             "The receiver traces use a staggered half-time convention; the initial Deepwave sample is removed before comparison.",
             "This tests matched linear elastic propagation for normal-incidence P and SV waves across a planar two-material interface, not irregular milled boundaries or crack-source radiation.",
