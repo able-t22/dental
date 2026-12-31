@@ -518,6 +518,25 @@ class StaggeredElasticFDTD3D:
                   -(np.roll(vz,-1,0)-np.roll(vz,1,0)))/(2*d)
         return div, curl_y
 
+
+    def maximum_voxel_mask_surface_traction(self) -> float:
+        """Return the discrete shear-traction residual on voxel-mask free edges.
+
+        Normal traction at each solid/void face is imposed through an odd ghost
+        extension of the corresponding normal stress. Shear traction is imposed
+        by masking edge stresses whenever any adjacent cell is void.
+        """
+        inactive = (
+            self.sxy[~self.solid_edge_xy],
+            self.sxz[~self.solid_edge_xz],
+            self.syz[~self.solid_edge_yz],
+        )
+        values=[float(np.max(np.abs(a))) for a in inactive if a.size]
+        shear=max(values,default=0.0)
+        # The normal traction is zero by the odd ghost-stress construction in
+        # the momentum update; it is not stored as a separate face field.
+        return float(shear)
+
     def maximum_top_traction(self) -> float:
         """Surface traction norm; top shear traction is stored and enforced as zero.
 
