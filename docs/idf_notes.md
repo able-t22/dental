@@ -127,3 +127,5 @@ The external Deepwave suite now adds a finite 3-D rectangular vacuum slot adjace
 The Deepwave initial-state mapping has been generalized to all 3-D velocity and shear fields: each velocity shifts along its face-normal axis, and each shear stress shifts along its two staggered axes. A deterministic 3-D array-ramp test covers each component. This aligns the integer-origin conventions but does not establish numerical equivalence without matching receiver traces.
 
 After correcting the oblique packet's staggered velocity sample locations, the CI run (37 tests passed) measured interface-to-homogeneous-control ratios of 2.64 for P-to-SV converted-field proxy (0.02766 versus 0.01050) and 2.70 for SV-to-P (0.01649 versus 0.00612). These are divergence/curl field-energy proxies, not calibrated modal fluxes or experimentally measured conversion coefficients.
+
+The matched Deepwave receiver placement now follows the recorded component axis: P-wave (v_x) receivers shift in x; SV-wave (v_z) receivers shift in z. The mapping is unit-tested; numerical agreement remains judged from the resulting trace metrics.
