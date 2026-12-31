@@ -433,13 +433,15 @@ def staggered_receiver_index_to_deepwave(
     receiver_index_zyx: tuple[int,int,int],
 ) -> tuple[int,int,int]:
     """Convert a local receiver index to Deepwave's component-staggered index."""
-    if mode not in {"P","SV"}:
-        raise ValueError("mode must be P or SV")
+    if mode not in {"P","SV","SH"}:
+        raise ValueError("mode must be P (vx), SV (vz), or SH (vy)")
     z,y,x=receiver_index_zyx
     if min(z,y,x)<1:
         raise ValueError("Receiver index must be at least one cell from the lower grid edge")
     if mode=="P":  # vx is shifted along x
         return z,y,x-1
+    if mode=="SH":  # vy is shifted along y
+        return z,y-1,x
     # vz is shifted along z
     return z-1,y,x
 
@@ -863,16 +865,18 @@ def compare_voxel_cavity_waveforms_with_deepwave(
     steps: int = 1400,
     frequency_hz: float = 300.0e3,
     cfl_target: float = 0.25,
-    pml_width: int = 4,
+    pml_width: int = 0,
+    junction_closure_sweeps: int = 8,
 ) -> dict:
-    """Compare matched local/Deepwave receiver traces for a finite voxel cavity.
+    """Compare all three velocity components for a rank-aware voxel cavity.
 
-    The local solver is initialized first. Its nine staggered velocity/stress
-    arrays are transferred unchanged (apart from the documented coordinate
-    re-indexing) into Deepwave. Both solvers use the same solid/vacuum mask,
-    homogeneous isotropic material and receiver points. The outer six-cell
-    vacuum shell prevents the local solver's periodic array boundary from
-    touching the elastic stock during the comparison.
+    Both solvers receive the same nine-component initial staggered wavefield,
+    material fields, cavity mask and receiver coordinates. The local solver
+    uses its periodic array closure behind a six-cell zero-field vacuum buffer;
+    Deepwave uses a zero-width outer elastic guard behind the same vacuum
+    buffer. The active elastic stock is isolated from both outer faces by the
+    non-propagating vacuum shell. This is boundary-isolated, not a claim that
+    the solvers use identical guard-cell algorithms.
     """
     try:
         import torch
@@ -891,6 +895,13 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         raise ValueError("The matched voxel-cavity grid is too small for its fixed geometry")
     if steps < 100 or not (0 < cfl_target < 0.5):
         raise ValueError("Invalid step count or CFL target")
+    if pml_width != 0:
+        raise ValueError(
+            "This boundary-isolated comparison requires pml_width=0; "
+            "the local reference uses a periodic array behind the shared vacuum buffer."
+        )
+    if junction_closure_sweeps < 1:
+        raise ValueError("junction_closure_sweeps must be positive")
     torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
     device = torch.device("cpu")
     dx = dx_mm * 1e-3
@@ -901,6 +912,9 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         young_modulus_pa=211.0e9,
         poisson_ratio=0.312,
         cfl_target=cfl_target,
+        rank_aware_junction_closure=True,
+        junction_closure_sweeps=junction_closure_sweeps,
+        junction_closure_tolerance=1.0e-6,
     )
 
     # The active stock is surrounded by a six-cell vacuum shell. The open slot
@@ -965,12 +979,19 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         staggered_receiver_index_to_deepwave("P", point)
         for point in points_zyx
     ], dtype=np.int64)
+    receiver_locations_y = np.asarray([
+        staggered_receiver_index_to_deepwave("SH", point)
+        for point in points_zyx
+    ], dtype=np.int64)
     receiver_locations_z = np.asarray([
         staggered_receiver_index_to_deepwave("SV", point)
         for point in points_zyx
     ], dtype=np.int64)
     loc_x = torch.as_tensor(
         receiver_locations_x[None, ...], dtype=torch.long, device=device
+    )
+    loc_y = torch.as_tensor(
+        receiver_locations_y[None, ...], dtype=torch.long, device=device
     )
     loc_z = torch.as_tensor(
         receiver_locations_z[None, ...], dtype=torch.long, device=device
@@ -986,13 +1007,13 @@ def compare_voxel_cavity_waveforms_with_deepwave(
             initial_state=tensor_state,
             nt=steps + 1,
             accuracy=2,
-            pml_width=pml_width,
-            pml_freq=frequency_hz,
+            pml_width=0,
             courant_number=cfl_target,
             surface_method="ivm",
             backend="auto",
             check_output_finite=True,
             receiver_locations_x=loc_x,
+            receiver_locations_y=loc_y,
             receiver_locations_z=loc_z,
         )
 
@@ -1006,6 +1027,7 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         )
 
     local_x = np.empty((len(receiver_points), steps), dtype=float)
+    local_y = np.empty_like(local_x)
     local_z = np.empty_like(local_x)
     output_index = 0
     ordered_points = list(receiver_points.values())
@@ -1014,6 +1036,7 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         if (n + 1) % step_ratio == 0:
             for receiver_index, (i, j, k) in enumerate(ordered_points):
                 local_x[receiver_index, output_index] = solver.vx[i, j, k]
+                local_y[receiver_index, output_index] = solver.vy[i, j, k]
                 local_z[receiver_index, output_index] = solver.vz[i, j, k]
             output_index += 1
     if output_index != steps:
@@ -1021,6 +1044,9 @@ def compare_voxel_cavity_waveforms_with_deepwave(
 
     deepwave_x = (
         out.receiver_amplitudes_x.detach().cpu().numpy()[0, :, 1:steps + 1]
+    )
+    deepwave_y = (
+        out.receiver_amplitudes_y.detach().cpu().numpy()[0, :, 1:steps + 1]
     )
     deepwave_z = (
         out.receiver_amplitudes_z.detach().cpu().numpy()[0, :, 1:steps + 1]
@@ -1067,9 +1093,10 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         }
 
     point_names = list(receiver_points)
-    for component, local, external in (
-        ("vx", local_x, deepwave_x),
-        ("vz", local_z, deepwave_z),
+    for component, local, external, receiver_locations in (
+        ("vx", local_x, deepwave_x, receiver_locations_x),
+        ("vy", local_y, deepwave_y, receiver_locations_y),
+        ("vz", local_z, deepwave_z, receiver_locations_z),
     ):
         for j, name in enumerate(point_names):
             i, _, _ = receiver_points[name]
@@ -1077,8 +1104,8 @@ def compare_voxel_cavity_waveforms_with_deepwave(
                 centre_time = abs(i - source_x) * dx / cp
                 half_window_s = 1.5e-6
             else:
-                # Converted shear energy is generated at the slot; this gate
-                # includes its first scattered arrivals at every receiver.
+                # Out-of-plane and vertical channels are measured in the
+                # cavity-scattered arrival window, not the zero-input window.
                 centre_time = slot_arrival_s + 1.2e-6
                 half_window_s = 2.0e-6
             lo = max(0, int(np.floor((centre_time - half_window_s) / cfg.dt_s)))
@@ -1086,7 +1113,12 @@ def compare_voxel_cavity_waveforms_with_deepwave(
             metrics = trace_metrics(local[j], external[j], lo, hi)
             best_l2 = metrics["relative_l2_error_best_lag"]
             best_corr = metrics["correlation_best_lag"]
+            low_signal = (
+                float(np.max(np.abs(local[j]))) < 1e-10
+                and float(np.max(np.abs(external[j]))) < 1e-10
+            )
             status = (
+                "low_signal_in_both_solvers" if low_signal else
                 "good_trace_agreement"
                 if abs(step_ratio * internal_dt - cfg.dt_s) < 1e-12
                 and best_corr >= 0.90
@@ -1098,8 +1130,7 @@ def compare_voxel_cavity_waveforms_with_deepwave(
                 "receiver": name,
                 "receiver_index_xyz": list(receiver_points[name]),
                 "receiver_index_zyx_deepwave": [
-                    int(value) for value in
-                    (receiver_locations_x if component == "vx" else receiver_locations_z)[j]
+                    int(value) for value in receiver_locations[j]
                 ],
                 "first_arrival_gate_start_us": lo * cfg.dt_s * 1e6,
                 "first_arrival_gate_end_us": hi * cfg.dt_s * 1e6,
@@ -1139,7 +1170,12 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         "deepwave_step_ratio": step_ratio,
         "local_cfl_after_timestep_match": float(solver.actual_cfl),
         "accuracy": 2,
-        "pml_width_cells": pml_width,
+        "pml_width_cells": 0,
+        "outer_boundary_treatment": (
+            "six-cell zero-stiffness/zero-buoyancy vacuum buffer isolates the active stock; "
+            "local periodic array edge and Deepwave zero-width elastic guard are different "
+            "outer algorithms, but neither should couple to the stock through the vacuum shell"
+        ),
         "surface_method": "improved vacuum method",
         "material_model": "homogeneous isotropic Y-TZP baseline; zero lambda, mu and buoyancy in void cells",
         "outer_vacuum_shell_cells": shell,
@@ -1151,10 +1187,17 @@ def compare_voxel_cavity_waveforms_with_deepwave(
             name: list(point) for name, point in receiver_points.items()
         },
         "initial_wavefield": "all nine staggered velocity/stress components transferred from the local solver after coordinate re-indexing",
+        "receiver_components": ["vx", "vy", "vz"],
+        "rank_aware_junction_closure": {
+            "enabled": True,
+            "max_sweeps_per_step": junction_closure_sweeps,
+            "tolerance": 1.0e-6,
+            "last_step_diagnostics": getattr(solver, "last_junction_diagnostics", {}),
+        },
         "receiver_comparisons": rows,
         "overall_waveform_match_status": (
             "agreement_on_all_cavity_receivers"
-            if all(row["match_status"] == "good_trace_agreement" for row in rows)
+            if all(row["match_status"] in {"good_trace_agreement", "low_signal_in_both_solvers"} for row in rows)
             else "NOT_VALIDATED: one_or_more_cavity_receivers_show_material_disagreement"
         ),
         "all_traces_finite": all(
@@ -1162,8 +1205,8 @@ def compare_voxel_cavity_waveforms_with_deepwave(
         ),
         "interpretation_limitations": [
             "The voxel cavity is a synthetic open rectangular slot, not a measured dental toolpath or a curved milled surface.",
-            "Deepwave uses a vacuum-cell improved-free-surface treatment; the local solver uses explicit solid masks, odd normal-stress ghost extension and traction-free shear-edge masks.",
-            "The outer six-cell vacuum shell keeps the local periodic array boundary away from the elastic stock; Deepwave uses a four-cell outer PML.",
+            "Deepwave uses a vacuum-cell improved-free-surface treatment; the local solver uses explicit solid masks, odd normal-stress ghost extension, traction-free shear-edge masks and the optional rank-aware edge/corner projector.",
+            "Both solvers use the same six-cell zero-stiffness/zero-buoyancy buffer around the stock. Deepwave is run with pml_width=0 because its elastic propagator does not support periodic guard faces; its zero-width outer guard differs from the local periodic edge, so boundary isolation is inferred from the vacuum buffer rather than described as identical guard fills.",
             "Receiver agreement is a numerical cross-check only; it does not validate fracture-source radiation, anisotropic zirconia, grain boundaries, sensor coupling or actual milling.",
             "No physical specimens or measured sensor data are used.",
         ],

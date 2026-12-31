@@ -70,3 +70,7 @@ def test_deepwave_receiver_index_rejects_invalid_component_or_edge():
         staggered_receiver_index_to_deepwave("S", (12, 10, 65))
     with pytest.raises(ValueError):
         staggered_receiver_index_to_deepwave("SV", (0, 10, 65))
+
+
+def test_deepwave_receiver_index_shifts_y_for_sh_component():
+    assert staggered_receiver_index_to_deepwave("SH", (12, 10, 65)) == (12, 9, 65)
