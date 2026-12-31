@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from dental_ae.staggered_elastic_reference import (
     StaggeredConfig3D,
@@ -118,3 +119,43 @@ def test_heterogeneous_interface_energy_remains_finite_and_bounded():
         assert result["energy_min_over_initial"] > 0.0
         assert result["energy_max_over_initial"] < 1.25
         assert result["cfl"] < 0.5
+
+
+
+def test_oblique_packet_velocity_components_use_correct_staggered_z_locations():
+    cfg = StaggeredConfig3D(
+        shape=(48, 4, 96),
+        dx_m=0.5e-3,
+        cfl_target=0.25,
+    )
+    solver = StaggeredElasticFDTD3D(cfg)
+    frequency = 300e3
+    source_x = 10e-3
+    sigma_x = 2.5e-3
+    amplitude = 1e-9
+    init = solver.initialize_plane_wave_packet(
+        "P", frequency, source_x, sigma_x, kz_mode=1, amplitude_m=amplitude
+    )
+
+    i, j, k = 20, 1, 13
+    dx = cfg.dx_m
+    omega = 2 * np.pi * frequency
+    kx = init["kx_rad_m"]
+    kz = init["kz_rad_m"]
+    wave_number = init["wavenumber_rad_m"]
+    px, pz = kx / wave_number, kz / wave_number
+
+    # vx: x-face, z-cell-centre
+    x_vx = i * dx
+    z_vx = (k + 0.5) * dx
+    env_vx = np.exp(-0.5 * ((x_vx - source_x) / sigma_x) ** 2)
+    expected_vx = -omega * amplitude * px * env_vx * np.cos(kx*x_vx + kz*z_vx)
+
+    # vz: x-cell-centre, z-face
+    x_vz = (i + 0.5) * dx
+    z_vz = k * dx
+    env_vz = np.exp(-0.5 * ((x_vz - source_x) / sigma_x) ** 2)
+    expected_vz = -omega * amplitude * pz * env_vz * np.cos(kx*x_vz + kz*z_vz)
+
+    assert solver.vx[i, j, k] == pytest.approx(expected_vx, rel=1e-12, abs=1e-15)
+    assert solver.vz[i, j, k] == pytest.approx(expected_vz, rel=1e-12, abs=1e-15)
