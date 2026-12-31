@@ -4,6 +4,7 @@ import pytest
 from dental_ae.deepwave_reference import (
     align_inrepo_staggered_state_to_deepwave,
     layered_first_arrival_time_s,
+    staggered_receiver_index_to_deepwave,
 )
 
 
@@ -56,3 +57,16 @@ def test_deepwave_mapping_shifts_all_staggered_face_axes():
     assert mapped["sigmaxz_0"][0, 0, 0] == 2101
     assert mapped["sigmayz_0"][0, 0, 0] == 3110
     np.testing.assert_array_equal(mapped["sigmaxx_0"], centre + 1)
+
+
+
+def test_deepwave_receiver_index_shifts_with_recorded_velocity_component():
+    assert staggered_receiver_index_to_deepwave("P", (12, 10, 65)) == (12, 10, 64)
+    assert staggered_receiver_index_to_deepwave("SV", (12, 10, 65)) == (11, 10, 65)
+
+
+def test_deepwave_receiver_index_rejects_invalid_component_or_edge():
+    with pytest.raises(ValueError):
+        staggered_receiver_index_to_deepwave("S", (12, 10, 65))
+    with pytest.raises(ValueError):
+        staggered_receiver_index_to_deepwave("SV", (0, 10, 65))
