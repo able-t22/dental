@@ -444,3 +444,45 @@ The exported staged-geometry report gives a clear distinction between parallel p
 - Fully finite x/y/z rectangular cavity: maximum energy 3.960e68×; first checkpoint above 1.5× occurs at step 500.
 
 The masked shear-traction residual is zero by construction, but this does not ensure a stable traction-free discretisation. The exponential energy growth in intersecting-face cases invalidates their receiver traces. The current in-repository mask is therefore only a planar-slab proof of concept; the two-face and fully finite cavity configurations are explicitly **not validated**. A conservative, energy-stable treatment at intersecting free-surface edges is required before extending the method to actual milled surfaces.
+
+
+### 16.4 Corrected staggered power pairing and intersecting-face cavity results
+
+The unstable two-face and finite-slot energy histories were traced to the staggered (xy)-shear contribution to the (y)-momentum equation. The shear-strain update contains
+[
+g_{xy} = D_y v_x + D_x v_y.
+]
+The corresponding stress-divergence contribution must be the negative weighted adjoint of (D_x v_y). The previous (y)-momentum term used the opposite index orientation. It has been corrected to use the matching forward difference of (sigma_{xy}). The kinetic-energy diagnostic now weights velocity locations on a solid/void interface by their half-cell dual volumes; solid/solid faces retain unit weight and void/void faces zero weight.
+
+A randomized-field semi-discrete power check was added for three mask geometries. The normalized residual
+[
+\epsilon_P =
+\frac{|P_{\mathrm{kinetic}}+P_{\mathrm{elastic}}|}
+{|P_{\mathrm{kinetic}}|+|P_{\mathrm{elastic}}|+10^{-30}}
+]
+was:
+- Planar slab: 0.
+- Two-face slot: (1.1047\times10^{-16}).
+- Finite 3-D slot: (1.1990\times10^{-16}).
+
+The residual is at floating-point round-off for these deterministic masks and random admissible fields. It verifies the spatial stress-divergence/strain-rate pairing; by itself it is not a global stability proof.
+
+The 3,300-step propagation runner was repeated at 0.5 mm spacing and CFL 0.05. Maximum energy divided by initial energy was 1.00216 for the planar slab, 1.00109 for the two-face slot, and 1.00085 for the finite 3-D slot. The previously reported exponential energy growth is superseded by these corrected-run results. The scope is limited to these grid sizes, material values, mask geometries, initialization and time horizon.
+
+### 16.5 Matched initial-field cavity comparison against Deepwave
+
+A direct matched cavity comparison was added. The same initial nine-component staggered velocity/stress state, after the documented coordinate-origin re-indexing, and the same voxel mask/material fields are passed to Deepwave 0.1.1. The local solver is advanced using Deepwave's reported internal timestep and recorded at the same output interval. The synthetic model uses a 128×48×64 grid, 0.5 mm spacing, a rectangular open slot, an outer vacuum shell, one P-packet initial state and four receiver positions. Both (v_x) and (v_z) are compared, giving eight receiver/component cases.
+
+All 16 receiver traces (eight local and eight Deepwave) were finite. Deepwave used an internal time step of 5.1654 ns and a step ratio of 2 for a 10.3308 ns output interval; the local solver was advanced at the same internal step (CFL 0.125). Best-lag diagnostic outcomes were:
+- (v_x), upstream: relative L2 0.1674; correlation 0.9918.
+- (v_x), downstream: 0.2055; 0.9885.
+- (v_x), below slot: 0.1798; 0.9888.
+- (v_x), lateral bypass: 0.5801; 0.9406 (**mismatch**).
+- (v_z), upstream: 0.4141; 0.9324 (**mismatch**).
+- (v_z), downstream: 0.1163; 0.99999.
+- (v_z), below slot: 0.2134; 0.9864.
+- (v_z), lateral bypass: 0.5816; 0.8903 (**mismatch**).
+
+The thresholds used for a per-channel “good trace agreement” diagnostic are best-lag correlation ≥0.90 and best-lag relative L2 ≤0.30, with the temporal step matched. Five of eight channels meet both thresholds; three do not. Best-lag shifts are 7–28 output samples, while zero-lag first-arrival relative L2 errors range from 0.61 to 1.23. The aggregate result is therefore **NOT VALIDATED**. In particular, lag-optimised agreement should not be represented as zero-lag waveform agreement, and the three failed channels retain lateral/converted-wave boundary discrepancies.
+
+The previously implemented matched homogeneous and planar two-layer comparisons also remain NOT VALIDATED (best-lag relative L2 errors 0.736–0.874). Remaining work is to reconcile time/coordinate conventions without post-hoc lag fitting, investigate the amplitude and converted-wave differences at the cavity's lateral bypass/upstream receivers, and repeat the comparison across grid refinement and alternative cavity orientations. None of these synthetic numerical comparisons validates physical AE, crack-source radiation, curved toolpaths, grain anisotropy, sensor coupling or milling specimens.
