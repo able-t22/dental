@@ -377,6 +377,27 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
     return report
 
 
+
+def align_inrepo_staggered_state_to_deepwave(state: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Re-index x-face fields from the in-repo convention to Deepwave's convention.
+
+    All arrays are expected in Deepwave's [z,y,x] axis order. The local solver
+    stores x-face fields at x=i*dx; Deepwave stores them at x=(i+1/2)*dx
+    relative to its normal-stress node origin. The equivalent samples therefore
+    move one integer index toward negative Deepwave x. The unused final edge
+    column is set to zero rather than wrapped.
+    """
+    mapped={name:np.asarray(value).copy() for name,value in state.items()}
+    for name in ("vx_0","sigmaxy_0","sigmaxz_0"):
+        if name in mapped:
+            field=mapped[name]
+            if field.ndim!=3:
+                raise ValueError(f"{name} must be a 3-D [z,y,x] array")
+            shifted=np.zeros_like(field)
+            shifted[..., :-1]=field[..., 1:]
+            mapped[name]=shifted
+    return mapped
+
 def compare_staggered_solver_wavefields_with_deepwave(
     output_dir="deepwave_reference",
     nx: int=160,
@@ -432,15 +453,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
             "sigmaxz_0":solver.sxz.transpose(2,1,0).copy(),
             "sigmayz_0":solver.syz.transpose(2,1,0).copy(),
         }
-        # The in-repo scheme stores x-face fields at x=i*dx, while Deepwave
-        # stores them at x=(i+1/2)*dx relative to its stress-node origin.
-        # To represent the same physical fields, re-index vx and x-oriented
-        # shear stresses one cell toward the negative Deepwave x index.
-        for staggered_x_name in ("vx_0","sigmaxy_0","sigmaxz_0"):
-            field=initial_state[staggered_x_name]
-            aligned=np.zeros_like(field)
-            aligned[..., :-1]=field[..., 1:]
-            initial_state[staggered_x_name]=aligned
+        initial_state=align_inrepo_staggered_state_to_deepwave(initial_state)
         material_lam=solver.lam.transpose(2,1,0).copy()
         material_mu=solver.mu.transpose(2,1,0).copy()
         material_buoyancy=(1.0/solver.rho).transpose(2,1,0).copy()
