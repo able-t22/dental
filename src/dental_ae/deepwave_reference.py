@@ -362,12 +362,14 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
     matched_interface=compare_staggered_solver_wavefields_with_deepwave(
         outdir/"matched_interface",two_layer_model=True
     )
+    milled_slot=run_deepwave_milled_slot_reference(outdir)
     report={
         "evidence_type":"synthetic external full-3D staggered-grid elastic reference suite",
         "third_party_solver":"Deepwave",
         "version":interface["external_solver_version"],
         "normal_incidence_interface":interface,
         "traction_free_SH_surface":surface,
+        "milled_slot_free_surface":milled_slot,
         "matched_homogeneous_wavefield_control":matched_homogeneous,
         "matched_two_layer_wavefield_comparison":matched_interface,
         "limitations":[
@@ -630,4 +632,172 @@ def compare_staggered_solver_wavefields_with_deepwave(
         json.dumps(report,indent=2),encoding="utf-8"
     )
     pd.DataFrame(result_rows).to_csv(outdir/"deepwave_matched_wavefield_metrics.csv",index=False)
+    return report
+
+
+def run_deepwave_milled_slot_reference(
+    output_dir="deepwave_reference",
+    dx_mm: float=0.5,
+    nt: int=1400,
+    dt_ns: float=10.0,
+    accuracy: int=4,
+    pml_width: int=8,
+) -> dict:
+    """Compare flat and finite-width vacuum-slot surfaces in external 3-D Deepwave."""
+    try:
+        import torch
+        import deepwave
+    except ImportError as exc:
+        raise RuntimeError("Milled-slot reference requires PyTorch and Deepwave.") from exc
+
+    torch.set_num_threads(max(1,min(4,torch.get_num_threads())))
+    device=torch.device("cpu")
+    dx=dx_mm*1e-3
+    dt=dt_ns*1e-9
+    nz,ny,nx=64,48,128
+    cy=ny//2
+    top_surface=6
+    notch_x0,notch_x1=55,77
+    notch_y0,notch_y1=cy-12,cy+12
+    notch_z1=26
+    source_x,source_z=25,18
+    source_y=range(cy-7,cy+8)
+    receiver_indices={
+        "upstream":[source_z,cy,42],
+        "downstream":[source_z,cy,105],
+        "below_slot":[32,cy,(notch_x0+notch_x1)//2],
+        "lateral_bypass":[source_z,cy+16,(notch_x0+notch_x1)//2],
+    }
+    m1,_=_materials()
+    rho1,lam1,mu1=m1
+    frequency=300e3
+    centre=1.2e-6
+    sigma=0.75e-6
+    t=np.arange(nt)*dt
+    wavelet=np.sin(2*np.pi*frequency*(t-centre))*np.exp(
+        -0.5*((t-centre)/sigma)**2
+    )
+    wavelet[0]=0.0
+    src=np.asarray([[source_z,y,source_x] for y in source_y],dtype=np.int64)
+    src_loc=torch.as_tensor(src[None,:,:],dtype=torch.long,device=device)
+    src_amp=torch.as_tensor(
+        np.broadcast_to(wavelet[None,None,:]*2.0e9,(1,len(src),nt)).copy(),
+        dtype=torch.float32,device=device
+    )
+    rec=np.asarray(list(receiver_indices.values()),dtype=np.int64)
+    rec_loc=torch.as_tensor(rec[None,:,:],dtype=torch.long,device=device)
+
+    def run(with_slot: bool):
+        rho=np.full((nz,ny,nx),rho1,dtype=np.float32)
+        lamb=np.full_like(rho,lam1)
+        mu=np.full_like(rho,mu1)
+        # Flat stress-free top surface.
+        rho[:top_surface,:,:]=0.0
+        lamb[:top_surface,:,:]=0.0
+        mu[:top_surface,:,:]=0.0
+        # Finite-width, finite-length, finite-depth vacuum slot: a simple
+        # rectangular milling cut with free top, side and floor surfaces.
+        if with_slot:
+            rho[top_surface:notch_z1,notch_y0:notch_y1,notch_x0:notch_x1]=0.0
+            lamb[top_surface:notch_z1,notch_y0:notch_y1,notch_x0:notch_x1]=0.0
+            mu[top_surface:notch_z1,notch_y0:notch_y1,notch_x0:notch_x1]=0.0
+        buoyancy=np.zeros_like(rho)
+        solid=rho>0
+        buoyancy[solid]=1.0/rho[solid]
+        with torch.no_grad():
+            out=deepwave.elastic(
+                torch.as_tensor(lamb,device=device),
+                torch.as_tensor(mu,device=device),
+                torch.as_tensor(buoyancy,device=device),
+                dx,dt,
+                sources={"x":(src_amp,src_loc)},
+                receivers={"x":rec_loc,"z":rec_loc},
+                accuracy=accuracy,
+                pml_width=[0,pml_width,pml_width,pml_width,pml_width,pml_width],
+                boundary=["rigid","pml","pml","pml","pml","pml"],
+                pml_freq=frequency,
+                surface_method="ivm",
+                backend="auto",
+                check_output_finite=True,
+            )
+        vx=out.receiver_amplitudes_x.detach().cpu().numpy()[0]
+        vz=out.receiver_amplitudes_z.detach().cpu().numpy()[0]
+        info={
+            "step_ratio":int(out.info.step_ratio),
+            "internal_dt_ns":float(out.info.internal_dt*1e9),
+            "max_vel_m_s":float(out.info.max_vel),
+        }
+        return vx,vz,info
+
+    flat_x,flat_z,info=run(False)
+    slot_x,slot_z,_=run(True)
+    time=np.arange(nt)*dt
+    rows=[]
+    traces={"time_us":time*1e6}
+    for comp,base,slot in (
+        ("vx",flat_x,slot_x),
+        ("vz",flat_z,slot_z),
+    ):
+        for i,name in enumerate(receiver_indices):
+            a,b=base[i],slot[i]
+            peak_flat=float(np.max(np.abs(a)))
+            peak_slot=float(np.max(np.abs(b)))
+            ratio=peak_slot/(peak_flat+1e-30)
+            lag=int(np.argmax(np.abs(b))-np.argmax(np.abs(a)))
+            rows.append({
+                "component":comp,
+                "receiver":name,
+                "receiver_index_zyx":receiver_indices[name],
+                "flat_peak_velocity":peak_flat,
+                "slot_peak_velocity":peak_slot,
+                "slot_to_flat_peak_ratio":ratio,
+                "peak_sample_lag_slot_minus_flat":lag,
+                "finite_flat_trace":bool(np.isfinite(a).all()),
+                "finite_slot_trace":bool(np.isfinite(b).all()),
+            })
+            traces[f"flat_{comp}_{name}"]=a
+            traces[f"slot_{comp}_{name}"]=b
+
+    outdir=Path(output_dir)
+    outdir.mkdir(parents=True,exist_ok=True)
+    pd.DataFrame(traces).to_csv(outdir/"deepwave_milled_slot_receiver_traces.csv",index=False)
+    report={
+        "evidence_type":"synthetic external 3-D elastic FDTD comparison for an idealised milled slot",
+        "external_solver":"Deepwave elastic()",
+        "external_solver_version":getattr(deepwave,"__version__","unknown"),
+        "grid_order":"[z,y,x]",
+        "grid_shape":[nz,ny,nx],
+        "grid_spacing_mm":dx_mm,
+        "time_step_ns":dt_ns,
+        "time_steps":nt,
+        "accuracy":accuracy,
+        "pml_width_cells":[0,pml_width,pml_width,pml_width,pml_width,pml_width],
+        "surface_method":"improved vacuum method",
+        "flat_top_vacuum_depth_cells":top_surface,
+        "milled_slot":{
+            "x_indices":[notch_x0,notch_x1],
+            "y_indices":[notch_y0,notch_y1],
+            "z_indices":[top_surface,notch_z1],
+            "width_mm":(notch_y1-notch_y0)*dx_mm,
+            "length_mm":(notch_x1-notch_x0)*dx_mm,
+            "depth_mm":(notch_z1-top_surface)*dx_mm,
+            "boundary_model":"zero lambda, zero mu and zero buoyancy (vacuum sentinel)",
+        },
+        "source_index_zyx":[source_z,cy,source_x],
+        "receivers":receiver_indices,
+        "run_info":info,
+        "receiver_comparisons":rows,
+        "all_traces_finite":all(row["finite_flat_trace"] and row["finite_slot_trace"] for row in rows),
+        "limitations":[
+            "The notch is a rectangular finite-width slot, not a measured dental toolpath or curved 3-D milled cavity.",
+            "The comparison is performed in Deepwave only; the in-repository staggered solver does not yet implement arbitrary internal vacuum/free-surface boundaries.",
+            "Peak-amplitude ratios demonstrate geometry sensitivity but are not analytical traction residuals or a physical crack-detection metric.",
+            "The material is isotropic reference Y-TZP with no calibrated specimen or fixture.",
+            "All outputs are synthetic numerical results."
+        ],
+    }
+    (outdir/"deepwave_milled_slot_results.json").write_text(
+        json.dumps(report,indent=2),encoding="utf-8"
+    )
+    pd.DataFrame(rows).to_csv(outdir/"deepwave_milled_slot_metrics.csv",index=False)
     return report
