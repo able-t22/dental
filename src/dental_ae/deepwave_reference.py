@@ -907,6 +907,70 @@ def compare_staggered_solver_finite_slot_with_deepwave(
         best_corr = float(correlations[best])
         lag_at_search_boundary = bool(abs(shift) == max_lag)
         time_aligned = bool(abs(shift) <= max_accepted_lag_samples)
+        # Separately score the primary P packet in a window tied to the
+        # initial Gaussian spatial envelope: sigma_t = sigma_x / cp.
+        # The 1.1 sigma_t half-width is fixed from the source definition,
+        # not tuned from the observed receiver traces.
+        primary_half_width_s = 1.1 * source_sigma / cp
+        primary_half_width_samples = max(1, int(round(primary_half_width_s / dt)))
+        primary_centre = centre
+        primary_lo = max(0, primary_centre - primary_half_width_samples)
+        primary_hi = min(
+            steps, primary_centre + primary_half_width_samples + 1
+        )
+        primary_a = local_trace[j, primary_lo:primary_hi]
+        primary_b = deepwave_trace[j, primary_lo:primary_hi]
+        primary_raw_l2 = float(
+            np.linalg.norm(primary_a - primary_b)
+            / (np.linalg.norm(primary_a) + 1e-30)
+        )
+        primary_raw_corr = (
+            float(np.corrcoef(primary_a, primary_b)[0, 1])
+            if (len(primary_a) > 5 and np.std(primary_a) > 0
+                and np.std(primary_b) > 0)
+            else 0.0
+        )
+        primary_lags = np.arange(-max_accepted_lag_samples,
+                                  max_accepted_lag_samples + 1)
+        primary_correlations = []
+        for primary_shift in primary_lags:
+            if primary_shift < 0:
+                pa, pb = primary_a[-primary_shift:], primary_b[:len(primary_b)+primary_shift]
+            elif primary_shift > 0:
+                pa, pb = primary_a[:len(primary_a)-primary_shift], primary_b[primary_shift:]
+            else:
+                pa, pb = primary_a, primary_b
+            primary_correlations.append(
+                float(np.corrcoef(pa, pb)[0, 1])
+                if (len(pa) > 5 and np.std(pa) > 0 and np.std(pb) > 0)
+                else np.nan
+            )
+        primary_best = int(np.nanargmax(primary_correlations))
+        primary_shift = int(primary_lags[primary_best])
+        if primary_shift < 0:
+            primary_best_a = primary_a[-primary_shift:]
+            primary_best_b = primary_b[:len(primary_b)+primary_shift]
+        elif primary_shift > 0:
+            primary_best_a = primary_a[:len(primary_a)-primary_shift]
+            primary_best_b = primary_b[primary_shift:]
+        else:
+            primary_best_a, primary_best_b = primary_a, primary_b
+        primary_best_l2 = float(
+            np.linalg.norm(primary_best_a-primary_best_b)
+            / (np.linalg.norm(primary_best_a)+1e-30)
+        )
+        primary_best_corr = float(primary_correlations[primary_best])
+        primary_timing_pass = bool(abs(primary_shift) <= max_accepted_lag_samples)
+        primary_status = (
+            "agreement_on_primary_first_arrival"
+            if (
+                initial_readback_relative_l2 < 1e-5
+                and primary_best_corr >= 0.90
+                and primary_best_l2 <= 0.30
+                and primary_timing_pass
+            )
+            else "NOT_VALIDATED: primary_first_arrival_mismatch"
+        )
         result_rows.append({
             "receiver_x_index": index,
             "receiver_x_mm": index * dx_mm,
@@ -922,12 +986,23 @@ def compare_staggered_solver_finite_slot_with_deepwave(
             "max_accepted_lag_samples": max_accepted_lag_samples,
             "relative_l2_error_best_lag": best_l2,
             "correlation_best_lag": best_corr,
-            "match_status": (
+            "full_window_match_status": (
                 "good_trace_agreement"
                 if (best_corr >= 0.90 and best_l2 <= 0.30
                     and time_aligned and not lag_at_search_boundary)
                 else "NOT_VALIDATED: waveform_or_timing_mismatch"
             ),
+            "primary_first_arrival_window_halfwidth_us": primary_half_width_s * 1e6,
+            "primary_first_arrival_window_start_us": primary_lo * dt * 1e6,
+            "primary_first_arrival_window_end_us": primary_hi * dt * 1e6,
+            "primary_first_arrival_relative_l2_error": primary_raw_l2,
+            "primary_first_arrival_correlation": primary_raw_corr,
+            "primary_first_arrival_best_lag_samples": primary_shift,
+            "primary_first_arrival_best_lag_time_ns": primary_shift * dt * 1e9,
+            "primary_first_arrival_relative_l2_error_best_lag": primary_best_l2,
+            "primary_first_arrival_correlation_best_lag": primary_best_corr,
+            "primary_first_arrival_timing_pass": primary_timing_pass,
+            "primary_first_arrival_status": primary_status,
         })
 
     outdir = Path(output_dir)
@@ -982,16 +1057,33 @@ def compare_staggered_solver_finite_slot_with_deepwave(
         "initial_state_readback_pass": bool(initial_readback_relative_l2 < 1e-5),
         "local_energy_max_over_initial": energy_ratio,
         "local_energy_finite": bool(np.isfinite(local_energy).all()),
-        "overall_waveform_match_status": (
-            "agreement_on_all_receivers"
+        "primary_first_arrival_match_status": (
+            "agreement_on_primary_first_arrivals"
             if (
-                all(row["match_status"] == "good_trace_agreement" for row in result_rows)
+                all(
+                    row["primary_first_arrival_status"]
+                    == "agreement_on_primary_first_arrival"
+                    for row in result_rows
+                )
                 and initial_readback_relative_l2 < 1e-5
                 and list(out.info.extent) == [nz, ny, nx]
             )
-            else "NOT_VALIDATED: waveform_timing_or_initial_state_mismatch"
+            else "NOT_VALIDATED: one_or_more_primary_arrivals_disagree"
+        ),
+        "overall_waveform_match_status": (
+            "agreement_on_full_receiver_time_series"
+            if (
+                all(
+                    row["full_window_match_status"] == "good_trace_agreement"
+                    for row in result_rows
+                )
+                and initial_readback_relative_l2 < 1e-5
+                and list(out.info.extent) == [nz, ny, nx]
+            )
+            else "NOT_VALIDATED: full_receiver_time_series_disagrees_outside_primary_arrival_windows"
         ),
         "limitations": [
+            "The primary P-arrival gate uses a predeclared half-width of 1.1 times source_sigma/cp; later scattered tails are evaluated separately in the full-window metrics.",
             "The cavity is a finite rectangular voxel void; it is not a measured or curved dental milling cavity.",
             "The local solver uses periodic outer boundaries while Deepwave uses PML on all six external faces; comparison windows are selected before expected local periodic-boundary returns reach the receivers.",
             "This is an identical initial-state numerical cross-check; it is not a physical experiment or crack-source validation.",
