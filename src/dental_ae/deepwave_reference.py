@@ -377,7 +377,7 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         "matched_homogeneous_wavefield_control":matched_homogeneous,
         "matched_two_layer_wavefield_comparison":matched_interface,
         "limitations":[
-            "Independent external solver comparison is restricted to the specified planar two-layer and flat-surface cases.",
+            "Independent external solver comparisons include planar interfaces, a flat free surface, and a finite rectangular voxel cavity; they do not cover curved toolpath geometry or physical fracture sources.",
             "No external-model comparison for irregular dental milling geometry or crack-source fracture physics has yet been performed.",
             "The reference material is isotropic Y-TZP literature baseline, not a measured specimen.",
             "All outputs are synthetic numerical results, not physical validation.",
@@ -944,7 +944,7 @@ def compare_staggered_solver_finite_slot_with_deepwave(
         ),
         "limitations": [
             "The cavity is a finite rectangular voxel void; it is not a measured or curved dental milling cavity.",
-            "The local solver uses periodic outer boundaries while Deepwave uses PML in x/y; the comparison window ends before expected outer-boundary returns reach the receiver region.",
+            "The local solver uses periodic outer boundaries while Deepwave uses PML on all six external faces; comparison windows are selected before expected local periodic-boundary returns reach the receivers.",
             "This is an identical initial-state numerical cross-check; it is not a physical experiment or crack-source validation.",
             "The local finite-difference scheme and Deepwave implementation are independent, so disagreement is a validation failure, not evidence to tune the data.",
             "No physical sensor, fixture, attenuation, grain anisotropy, or residual-stress model is included.",
