@@ -781,9 +781,14 @@ def compare_staggered_solver_finite_slot_with_deepwave(
     mu_t = torch.as_tensor(material_mu, dtype=torch.float32, device=device)
     buoyancy_t = torch.as_tensor(material_buoyancy, dtype=torch.float32, device=device)
 
+    # In addition to the two propagation receivers, record the initial
+    # velocity at several positions near the packet. Deepwave's first vx sample
+    # is at t=-dt/2 and should read back the supplied vx_0 state exactly.
+    readback_indices_x = [source_x, source_x + 4, source_x + 8]
+    combined_receiver_indices_x = receiver_indices_x + readback_indices_x
     receiver_zyx = [
         staggered_receiver_index_to_deepwave("P", (cz, cy, x))
-        for x in receiver_indices_x
+        for x in combined_receiver_indices_x
     ]
     loc = torch.as_tensor(
         np.asarray(receiver_zyx, dtype=np.int64)[None, :, :],
@@ -809,9 +814,27 @@ def compare_staggered_solver_finite_slot_with_deepwave(
             check_output_finite=True,
             receiver_locations_x=loc,
         )
-    deepwave_trace = (
-        out.receiver_amplitudes_x.detach().cpu().numpy()[0, :, 1:steps + 1]
+    deepwave_all = out.receiver_amplitudes_x.detach().cpu().numpy()[0]
+    deepwave_initial_readback = deepwave_all[:, 0]
+    local_initial_readback = np.asarray([
+        local.vx[x, cy, cz] for x in combined_receiver_indices_x
+    ], dtype=float)
+    readback_rows = [
+        {
+            "receiver_x_index": x,
+            "local_initial_vx": float(local_initial_readback[i]),
+            "deepwave_initial_receiver_vx": float(deepwave_initial_readback[i]),
+            "absolute_error": float(abs(
+                local_initial_readback[i] - deepwave_initial_readback[i]
+            )),
+        }
+        for i, x in enumerate(combined_receiver_indices_x)
+    ]
+    initial_readback_relative_l2 = float(
+        np.linalg.norm(local_initial_readback - deepwave_initial_readback)
+        / (np.linalg.norm(local_initial_readback) + 1e-30)
     )
+    deepwave_trace = deepwave_all[:len(receiver_indices_x), 1:steps + 1]
 
     # Advance the in-repository solver at Deepwave's actual internal time step.
     internal_dt = float(out.info.internal_dt)
@@ -935,6 +958,8 @@ def compare_staggered_solver_finite_slot_with_deepwave(
             "initialisation": init,
         },
         "receiver_rows": result_rows,
+        "initial_state_receiver_readback": readback_rows,
+        "initial_state_receiver_readback_relative_l2_error": initial_readback_relative_l2,
         "local_energy_max_over_initial": energy_ratio,
         "local_energy_finite": bool(np.isfinite(local_energy).all()),
         "overall_waveform_match_status": (
