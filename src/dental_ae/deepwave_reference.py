@@ -557,8 +557,12 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 best_a,best_b=aw,bw
             best_l2=float(np.linalg.norm(best_a-best_b)/(np.linalg.norm(best_a)+1e-30))
             best_corr=float(overlaps[best_idx])
-            match_status=("good_trace_agreement" if best_corr>=0.90 and best_l2<=0.30
-                          else "mismatch_requires_staggering_time_or_operator_review")
+            same_temporal_step=(int(out.info.step_ratio)==1)
+            match_status=(
+                "good_trace_agreement"
+                if same_temporal_step and best_corr>=0.90 and best_l2<=0.30
+                else "mismatch_requires_staggering_time_or_operator_review"
+            )
             result_rows.append({
                 "mode":mode,
                 "match_status":match_status,
@@ -573,6 +577,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 "relative_l2_error_best_lag":best_l2,
                 "correlation_best_lag":best_corr,
                 "deepwave_step_ratio":int(out.info.step_ratio),
+                "same_temporal_step_as_inrepo":same_temporal_step,
                 "deepwave_internal_dt_ns":float(out.info.internal_dt*1e9),
                 "in_repo_dt_ns":float(cfg.dt_s*1e9),
                 "in_repo_cfl":float(solver.actual_cfl),
