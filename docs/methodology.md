@@ -419,13 +419,17 @@ The new runner output `voxel_void_scattering_metrics.csv` compares a P-wave rece
 
 This prototype should not be described as a general arbitrary-surface solver. It does not yet include cut-cell geometry, subcell boundary normals, high-order traction enforcement, curved cavity convergence, measured dental toolpaths, or calibrated zirconia/fixture/sensor response. The external Deepwave vacuum-slot benchmark remains a separate implementation-level cross-check.
 
-### 16.1 Boundary-instability isolation geometries
+### 16.1 Boundary-instability diagnosis and discrete energy correction
 
-The verification runner now compares three voxel masks at the same CFL and source settings: (i) a planar slab spanning the complete y-z cross-section, (ii) a two-face slot finite in x/y but spanning z, and (iii) the fully finite x/y/z rectangular cavity. This progression isolates the added geometric complexity of intersecting free surfaces and 3-D corners. The full-slot report includes energy ratios every 100 steps so the onset can be related to the incident packet reaching the void. The current evidence shows that the planar slab remains bounded while the fully finite cavity becomes unstable after the packet approaches the cavity; the two-face result is the next discriminator. No stability claim is extended from the slab to finite 3-D cavities.
+The first voxel-mask implementation showed exponential energy growth when a wave reached intersecting free faces. A discrete power-balance investigation isolated a staggering error in the y-velocity momentum update: the x derivative of \(\sigma_{xy}\) was backward-differenced even though the y-velocity sample lies between adjacent x-faces. The correct operator is the forward difference \((\sigma_{xy}[i+1]-\sigma_{xy}[i])/\Delta x\). The same correction is made in the analytical shear-dispersion check.
+
+The face-centred velocity energy is now weighted by its dual control-volume fraction: a face between two solid cells has unit weight, a solid/void boundary face has one-half weight, and a void-only face has zero weight. A deterministic random-field diagnostic evaluates the semi-discrete momentum/strain power identity on a voxel cavity mask. The corrected relative power-balance residual is at roundoff (about \(2.5\times10^{-16}\)); this verifies the algebraic adjoint relation for that tested mask, not the time-discrete solver's universal stability.
 
 ### 16.2 Current energy-stability finding
 
-The staged mask experiment distinguishes a stable one-normal planar slab from unstable intersecting-face geometries. The two-face slot (finite in x/y, spanning z) and the fully finite 3-D cavity both cross the 1.5× energy bound at approximately step 500. At 3,300 steps their maximum energy ratios are (1.78\times10^{67}) and (3.96\times10^{68}), respectively. The flat control remains near unity. A zero masked-shear residual is not sufficient evidence of a correct traction-free boundary; the unstable energy histories invalidate the finite-geometry receiver traces. The current mask implementation is therefore restricted to the planar-slab proof of concept and must not be used for finite milled cavities until the intersecting-face energy balance is corrected. The report exports planar slab, two-face and finite-slot metrics independently.
+The corrected implementation was tested for 3,300 time steps on the planar slab, two-face slot and fully finite 3-D cavity masks. In the recorded synthetic runs, the maximum energy ratios were approximately 1.002× for the planar slab, 1.00109× for the two-face slot and 1.00085× for the finite 3-D cavity. The previous runaway-growth results (about \(1.78\times10^{67}\) and \(3.96\times10^{68}\)) are superseded by this corrected derivative/dual-volume implementation.
+
+These results establish bounded energy for the stated discretisations, geometries, CFL and run horizon only. They are not a general stability proof, a convergence study for curved interfaces, or proof that receiver waveforms agree with an independent solver. A zero masked-shear residual alone remains insufficient; the power-identity and independent-waveform checks must be considered separately.
 
 ### 15.8 Latest Deepwave external-reference metrics
 
@@ -438,9 +442,14 @@ The matched initial-wavefield comparison now advances the local solver at Deepwa
 
 ### 16.3 Latest in-repository voxel-mask energy results
 
-The exported staged-geometry report gives a clear distinction between parallel planar faces and intersecting faces:
-- One-normal-direction planar slab: maximum energy 1.1259× initial, marked bounded for this configuration.
-- Two-face slot (finite x/y, spanning z): maximum energy 1.778e67×; first checkpoint above 1.5× occurs at step 500.
-- Fully finite x/y/z rectangular cavity: maximum energy 3.960e68×; first checkpoint above 1.5× occurs at step 500.
+In the 3,300-step synthetic verification, the two-face and finite-cavity maximum energy ratios were 1.00109× and 1.00085× initial energy, respectively. The report also stores the full energy checkpoints, finite-history flags and surface-mask diagnostics. These boundedness metrics are configuration-specific and should not be interpreted as an accuracy score or as evidence of physical crack detection.
 
-The masked shear-traction residual is zero by construction, but this does not ensure a stable traction-free discretisation. The exponential energy growth in intersecting-face cases invalidates their receiver traces. The current in-repository mask is therefore only a planar-slab proof of concept; the two-face and fully finite cavity configurations are explicitly **not validated**. A conservative, energy-stable treatment at intersecting free-surface edges is required before extending the method to actual milled surfaces.
+### 16.4 Matched Deepwave comparison on a finite 3-D cavity
+
+A new matched-initial-state case compares the in-repository staggered solver with Deepwave 0.1.1 on a finite rectangular voxel cavity. The grid is 112×72×72 at 0.5 mm spacing; the void occupies x=[42,54), y=[24,48), z=[28,44). A 300 kHz Gaussian P packet is initialized at x=20, and x-velocity is recorded at x=36 (upstream) and x=67 (downstream), at the centre y/z line.
+
+The initial-state handoff required an explicit domain-extent anchor. Deepwave can interpret a supplied initial-wavefield shape either as the simulation domain including PML or as the unpadded model region; when both fit all locations it prefers the former. The additional anchor at x=110 forces the full [72,72,112] model extent. The report records the resolved origin, extent and PML widths. The initial receiver-state readback relative L2 error is \(1.81\times10^{-8}\), demonstrating that the compared sample locations are aligned before propagation.
+
+The primary P-packet gate is fixed from the initialized Gaussian envelope, with half-width \(1.1\,\sigma_x/c_P=0.39366\) μs, and a maximum accepted lag of five samples (50 ns at the 10 ns output interval). At the upstream receiver, the primary-window relative L2 error is \(2.48\times10^{-7}\), correlation is effectively 1.0, and the best lag is zero. At the downstream receiver beyond the cavity, primary-window relative L2 error is 0.04338, correlation is 0.99826, and the best lag is −1 sample (−10 ns). Both primary first-arrival gates pass. The local energy maximum in this matched run is 1.00587× initial energy.
+
+The full receiver-time-series comparison remains **NOT VALIDATED**: later scattered/reflected waveform content outside the primary P-arrival windows disagrees, especially at the downstream receiver. The homogeneous and two-layer matched P/SV comparator also remains **NOT VALIDATED** (best-lag relative L2 errors around 0.736–0.874 in the latest suite). Therefore this milestone supports agreement of the initial state and primary transmitted P arrivals for one synthetic cavity configuration only. It does not validate complete cavity scattering, later coda, mode conversion, other source modes, curved CAD/toolpath boundaries, fracture-source physics, sensor coupling, or physical zirconia milling. All results remain synthetic numerical evidence.
