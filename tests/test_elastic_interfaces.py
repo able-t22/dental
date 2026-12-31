@@ -185,3 +185,15 @@ def test_voxelised_internal_free_surface_finite_slot_is_finite_at_short_horizon(
     assert result["void_energy_history_finite"]
     assert result["voxel_mask_surface_traction_residual"] == 0.0
     assert np.isfinite(result["relative_receiver_trace_difference"])
+
+
+
+@pytest.mark.parametrize("geometry", ["planar_slab", "two_face_slot", "finite_slot"])
+def test_voxelised_free_surface_operator_has_roundoff_power_balance(geometry):
+    from dental_ae.elastic_interface_verification import measure_voxel_discrete_power_balance
+
+    result = measure_voxel_discrete_power_balance(geometry=geometry, seed=2026)
+    assert result["relative_power_imbalance"] < 1e-12, result
+    assert abs(result["total_power_w"]) <= (
+        1e-12 * (abs(result["kinetic_power_w"]) + abs(result["elastic_power_w"]) + 1e-30)
+    )

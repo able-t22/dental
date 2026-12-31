@@ -189,6 +189,53 @@ def measure_voxel_void_scattering(
         ],
     }
 
+def measure_voxel_discrete_power_balance(
+    geometry: str = "finite_slot",
+    nx: int = 24,
+    ny: int = 20,
+    nz: int = 16,
+    seed: int = 2026,
+) -> dict:
+    """Check the semi-discrete power identity on a voxelised free boundary.
+
+    Independent random admissible velocity/stress fields are used so that the
+    test exercises every active component, including xy shear at intersecting
+    x/y faces. This is an algebraic operator check, not a wave-propagation run.
+    """
+    if geometry not in {"planar_slab", "two_face_slot", "finite_slot"}:
+        raise ValueError("Unsupported voxel geometry")
+    if min(nx, ny, nz) < 8:
+        raise ValueError("Each grid dimension must be at least eight cells")
+    cfg = StaggeredConfig3D(
+        shape=(nx, ny, nz), dx_m=0.5e-3, cfl_target=0.05
+    )
+    solid = np.ones(cfg.shape, dtype=bool)
+    x0, x1 = nx // 3, 2 * nx // 3
+    if geometry == "planar_slab":
+        y0, y1, z0, z1 = 0, ny, 0, nz
+    elif geometry == "two_face_slot":
+        y0, y1, z0, z1 = ny // 3, 2 * ny // 3, 0, nz
+    else:
+        y0, y1 = ny // 3, 2 * ny // 3
+        z0, z1 = nz // 3, 2 * nz // 3
+    solid[x0:x1, y0:y1, z0:z1] = False
+
+    solver = StaggeredElasticFDTD3D(cfg)
+    solver.set_solid_mask(solid)
+    rng = np.random.default_rng(seed)
+    for name in ("vx", "vy", "vz", "sxx", "syy", "szz", "sxy", "sxz", "syz"):
+        getattr(solver, name)[:] = rng.normal(size=cfg.shape)
+    solver._apply_solid_mask_to_wavefields()
+    result = solver.instantaneous_power_balance()
+    return {
+        "geometry": geometry,
+        "grid_shape": [nx, ny, nz],
+        "seed": seed,
+        **result,
+        "evidence_type": "synthetic algebraic semi-discrete power-balance identity",
+    }
+
+
 def staggered_3d_operator_checks(
     grid_spacings_mm: tuple[float,...]=(2.0,1.0,0.5),
     wavelength_mm: float=24.0
@@ -535,6 +582,10 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     voxel_slab=measure_voxel_void_scattering(geometry="planar_slab")
     voxel_two_face=measure_voxel_void_scattering(geometry="two_face_slot")
     voxel_void=measure_voxel_void_scattering(geometry="finite_slot")
+    voxel_power_balance=[
+        measure_voxel_discrete_power_balance(geometry=name,seed=2026+i)
+        for i,name in enumerate(("planar_slab","two_face_slot","finite_slot"))
+    ]
     operator_comparison=compare_collocated_and_staggered_operators()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
@@ -575,6 +626,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "voxel_planar_slab_scattering":voxel_slab,
         "voxel_two_face_scattering":voxel_two_face,
         "voxel_void_scattering":voxel_void,
+        "voxel_discrete_power_balance":voxel_power_balance,
         "operator_dispersion_comparison":operator_comparison,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
@@ -605,6 +657,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     pd.DataFrame([voxel_slab]).to_csv(out/"voxel_planar_slab_scattering_metrics.csv",index=False)
     pd.DataFrame([voxel_two_face]).to_csv(out/"voxel_two_face_scattering_metrics.csv",index=False)
     pd.DataFrame([voxel_void]).to_csv(out/"voxel_void_scattering_metrics.csv",index=False)
+    pd.DataFrame(voxel_power_balance).to_csv(out/"voxel_discrete_power_balance_metrics.csv",index=False)
     pd.DataFrame(operator_comparison).to_csv(out/"operator_dispersion_comparison.csv",index=False)
     comp_frame=pd.DataFrame(operator_comparison)
     fig,ax=plt.subplots(figsize=(8,4.5))

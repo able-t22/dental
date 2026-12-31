@@ -205,6 +205,22 @@ class StaggeredElasticFDTD3D:
         self.solid_face_y = left_y | right_y
         self.solid_face_z = left_z | right_z
 
+        # Velocity unknowns live on faces. A face shared by two solid cells
+        # has a full dual volume; a solid/void boundary face has half a dual
+        # volume; a void/void face has none. These weights are required for
+        # the discrete kinetic-energy / stress-work summation-by-parts pair.
+        self.face_volume_fraction_x = np.where(
+            left_x & right_x, 1.0, np.where(self.solid_face_x, 0.5, 0.0)
+        )
+        self.face_volume_fraction_y = np.where(
+            left_y & right_y, 1.0, np.where(self.solid_face_y, 0.5, 0.0)
+        )
+        self.face_volume_fraction_z = np.where(
+            left_z & right_z, 1.0, np.where(self.solid_face_z, 0.5, 0.0)
+        )
+        if self.cfg.free_surface_top:
+            self.face_volume_fraction_z[:, :, 0] = 0.5
+
         rho_left_x = np.roll(r, 1, axis=0)
         rho_left_y = np.roll(r, 1, axis=1)
         rho_left_z = np.roll(r, 1, axis=2)
@@ -424,7 +440,10 @@ class StaggeredElasticFDTD3D:
         dvx = (d_sxx
                +(np.roll(self.sxy,-1,axis=1)-self.sxy)
                +(np.roll(self.sxz,-1,axis=2)-self.sxz))/d
-        dvy = ((self.sxy-np.roll(self.sxy,1,axis=0))
+        # This is the adjoint of the x-derivative of vy in gxy.
+        # Using sxy - roll(sxy, 1, x) here instead of roll(sxy, -1, x) - sxy
+        # reverses the staggered pairing and injects/removes discrete energy.
+        dvy = ((np.roll(self.sxy,-1,axis=0)-self.sxy)
                +d_syy
                +(np.roll(self.syz,-1,axis=2)-self.syz))/d
         dvz = ((np.roll(self.sxz,-1,axis=0)-self.sxz)
@@ -494,11 +513,100 @@ class StaggeredElasticFDTD3D:
         exy = self.sxy/(2.0*self.mu_xy)
         exz = self.sxz/(2.0*self.mu_xz)
         eyz = self.syz/(2.0*self.mu_yz)
-        kinetic = 0.5*(self.rho_x*self.vx**2+self.rho_y*self.vy**2
-                       +self.rho_z*self.vz**2)
+        kinetic = 0.5*(
+            self.face_volume_fraction_x*self.rho_x*self.vx**2
+            +self.face_volume_fraction_y*self.rho_y*self.vy**2
+            +self.face_volume_fraction_z*self.rho_z*self.vz**2
+        )
         strain = 0.5*(self.sxx*exx+self.syy*eyy+self.szz*ezz
                       +2*self.sxy*exy+2*self.sxz*exz+2*self.syz*eyz)
         return float(np.sum(kinetic+strain)*self.dx**3)
+
+    def instantaneous_power_balance(self) -> dict:
+        """Evaluate the semi-discrete kinetic/stress power identity.
+
+        The returned residual should be round-off sized for admissible fields.
+        It checks the spatial divergence/strain pairing and face dual volumes;
+        it is not by itself a time-integration stability proof.
+        """
+        left_x, left_y, left_z = (
+            np.roll(self.solid_mask, 1, axis=0),
+            np.roll(self.solid_mask, 1, axis=1),
+            np.roll(self.solid_mask, 1, axis=2),
+        )
+        d_sxx = self.sxx - np.roll(self.sxx, 1, axis=0)
+        d_syy = self.syy - np.roll(self.syy, 1, axis=1)
+        d_szz = self.szz - np.roll(self.szz, 1, axis=2)
+        only_right_x = (~left_x) & self.solid_mask
+        only_left_x = left_x & (~self.solid_mask)
+        only_right_y = (~left_y) & self.solid_mask
+        only_left_y = left_y & (~self.solid_mask)
+        only_right_z = (~left_z) & self.solid_mask
+        only_left_z = left_z & (~self.solid_mask)
+        d_sxx[only_right_x] = 2.0 * self.sxx[only_right_x]
+        d_sxx[only_left_x] = -2.0 * np.roll(self.sxx, 1, axis=0)[only_left_x]
+        d_syy[only_right_y] = 2.0 * self.syy[only_right_y]
+        d_syy[only_left_y] = -2.0 * np.roll(self.syy, 1, axis=1)[only_left_y]
+        d_szz[only_right_z] = 2.0 * self.szz[only_right_z]
+        d_szz[only_left_z] = -2.0 * np.roll(self.szz, 1, axis=2)[only_left_z]
+        d_sxx[~self.solid_face_x] = 0.0
+        d_syy[~self.solid_face_y] = 0.0
+        d_szz[~self.solid_face_z] = 0.0
+
+        div_x = (
+            d_sxx
+            + np.roll(self.sxy, -1, axis=1) - self.sxy
+            + np.roll(self.sxz, -1, axis=2) - self.sxz
+        )
+        div_y = (
+            np.roll(self.sxy, -1, axis=0) - self.sxy
+            + d_syy
+            + np.roll(self.syz, -1, axis=2) - self.syz
+        )
+        div_z = (
+            np.roll(self.sxz, -1, axis=0) - self.sxz
+            + np.roll(self.syz, -1, axis=1) - self.syz
+            + d_szz
+        )
+        if self.cfg.free_surface_top:
+            div_z[:, :, 0] = 2.0 * self.szz[:, :, 0]
+
+        exx = np.roll(self.vx, -1, axis=0) - self.vx
+        eyy = np.roll(self.vy, -1, axis=1) - self.vy
+        ezz = np.roll(self.vz, -1, axis=2) - self.vz
+        gxy = (
+            self.vx - np.roll(self.vx, 1, axis=1)
+            + self.vy - np.roll(self.vy, 1, axis=0)
+        )
+        gxz = (
+            self.vx - np.roll(self.vx, 1, axis=2)
+            + self.vz - np.roll(self.vz, 1, axis=0)
+        )
+        gyz = (
+            self.vy - np.roll(self.vy, 1, axis=2)
+            + self.vz - np.roll(self.vz, 1, axis=1)
+        )
+
+        scale = self.dx ** 2
+        kinetic_power = scale * float(np.sum(
+            self.face_volume_fraction_x * self.vx * div_x
+            + self.face_volume_fraction_y * self.vy * div_y
+            + self.face_volume_fraction_z * self.vz * div_z
+        ))
+        elastic_power = scale * float(np.sum(
+            self.sxx * exx + self.syy * eyy + self.szz * ezz
+            + self.sxy * gxy + self.sxz * gxz + self.syz * gyz
+        ))
+        total_power = kinetic_power + elastic_power
+        relative_imbalance = abs(total_power) / (
+            abs(kinetic_power) + abs(elastic_power) + 1e-30
+        )
+        return {
+            "kinetic_power_w": float(kinetic_power),
+            "elastic_power_w": float(elastic_power),
+            "total_power_w": float(total_power),
+            "relative_power_imbalance": float(relative_imbalance),
+        }
 
     def velocity_at_centres(self):
         return (
