@@ -31,19 +31,28 @@ def test_first_arrival_rejects_nonpositive_speeds():
 
 
 
-def test_deepwave_mapping_shifts_only_x_face_fields():
-    ramp = np.broadcast_to(np.arange(5, dtype=float), (2, 3, 5)).copy()
-    centre = np.full((2, 3, 5), 9.0)
+def test_deepwave_mapping_shifts_all_staggered_face_axes():
+    shape = (2, 3, 5)  # [z, y, x]
+    ramp_x = np.broadcast_to(np.arange(5, dtype=float)[None, None, :], shape).copy()
+    ramp_y = np.broadcast_to((10*np.arange(3, dtype=float))[None, :, None], shape).copy()
+    ramp_z = np.broadcast_to((100*np.arange(2, dtype=float)[:, None, None]), shape).copy()
+    centre = np.full(shape, 9.0)
     state = {
-        "vx_0": ramp,
-        "sigmaxy_0": ramp + 10,
-        "sigmaxz_0": ramp + 20,
-        "vy_0": centre,
+        "vx_0": ramp_x,
+        "vy_0": ramp_y,
+        "vz_0": ramp_z,
+        "sigmaxy_0": 1000 + ramp_x + ramp_y,
+        "sigmaxz_0": 2000 + ramp_x + ramp_z,
+        "sigmayz_0": 3000 + ramp_y + ramp_z,
         "sigmaxx_0": centre + 1,
     }
     mapped = align_inrepo_staggered_state_to_deepwave(state)
+
     np.testing.assert_array_equal(mapped["vx_0"][0, 0], [1, 2, 3, 4, 0])
-    np.testing.assert_array_equal(mapped["sigmaxy_0"][0, 0], [11, 12, 13, 14, 0])
-    np.testing.assert_array_equal(mapped["sigmaxz_0"][0, 0], [21, 22, 23, 24, 0])
-    np.testing.assert_array_equal(mapped["vy_0"], centre)
+    np.testing.assert_array_equal(mapped["vy_0"][0, :, 0], [10, 20, 0])
+    np.testing.assert_array_equal(mapped["vz_0"][:, 0, 0], [100, 0])
+    assert mapped["sigmaxy_0"][0, 0, 0] == 1011
+    assert mapped["sigmaxy_0"][0, 1, 0] == 1021
+    assert mapped["sigmaxz_0"][0, 0, 0] == 2101
+    assert mapped["sigmayz_0"][0, 0, 0] == 3110
     np.testing.assert_array_equal(mapped["sigmaxx_0"], centre + 1)
