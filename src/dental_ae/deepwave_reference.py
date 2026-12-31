@@ -683,7 +683,7 @@ def run_deepwave_milled_slot_reference(
         "upstream":[source_z,cy,42],
         "downstream":[source_z,cy,105],
         "below_slot":[32,cy,(notch_x0+notch_x1)//2],
-        "lateral_bypass":[source_z,cy+16,(notch_x0+notch_x1)//2],
+        "lateral_bypass":[source_z,cy+14,(notch_x0+notch_x1)//2],
     }
     m1,_=_materials()
     rho1,lam1,mu1=m1
