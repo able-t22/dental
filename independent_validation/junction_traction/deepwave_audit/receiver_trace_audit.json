@@ -1,0 +1,66 @@
+{
+  "input_csv": "deepwave_finite_slot_matched_receiver_traces.csv",
+  "time_step_ns": 10.000000000000009,
+  "metrics": {
+    "receiver_x36_full": {
+      "start_us": 0.0,
+      "end_us": 2.4,
+      "samples": 241,
+      "relative_l2_error": 8.428942847961592e-05,
+      "correlation": 0.9999999941152357,
+      "local_to_reference_peak_ratio": 1.0000000352762572,
+      "best_lag_samples": 0,
+      "best_lag_ns": 0.0,
+      "best_lag_correlation": 0.9999999941152357
+    },
+    "receiver_x36_primary": {
+      "start_us": 0.76,
+      "end_us": 1.55,
+      "samples": 80,
+      "relative_l2_error": 2.4812238822748426e-07,
+      "correlation": 0.9999999999998862,
+      "local_to_reference_peak_ratio": 1.0000000352762572,
+      "best_lag_samples": 0,
+      "best_lag_ns": 0.0,
+      "best_lag_correlation": 0.9999999999998862
+    },
+    "receiver_x67_full": {
+      "start_us": 2.11,
+      "end_us": 4.61,
+      "samples": 251,
+      "relative_l2_error": 0.9343088967551989,
+      "correlation": 0.6166813006455307,
+      "local_to_reference_peak_ratio": 1.024182316951104,
+      "best_lag_samples": 154,
+      "best_lag_ns": 1540.0000000000014,
+      "best_lag_correlation": 0.7692492666577078
+    },
+    "receiver_x67_primary": {
+      "start_us": 2.97,
+      "end_us": 3.76,
+      "samples": 80,
+      "relative_l2_error": 0.04874662558829892,
+      "correlation": 0.9978365469480652,
+      "local_to_reference_peak_ratio": 1.024182316951104,
+      "best_lag_samples": -2,
+      "best_lag_ns": -20.000000000000018,
+      "best_lag_correlation": 0.9995068013271471
+    },
+    "receiver_x67_post_primary": {
+      "start_us": 3.76,
+      "end_us": 4.61,
+      "samples": 86,
+      "relative_l2_error": 1.358103556517435,
+      "correlation": 0.882549191634217,
+      "local_to_reference_peak_ratio": 0.8911009195347148,
+      "best_lag_samples": 7,
+      "best_lag_ns": 70.00000000000006,
+      "best_lag_correlation": 0.9801555811169862
+    }
+  },
+  "interpretation": [
+    "The x36 receiver is a near-side control and matches closely over its saved 0-2.4 us window.",
+    "The x67 primary-arrival window is assessed separately from its later scattered tail.",
+    "This is a trace audit only; it does not establish physical accuracy or validate the boundary closure."
+  ]
+}
