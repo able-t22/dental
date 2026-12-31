@@ -423,6 +423,22 @@ def align_inrepo_staggered_state_to_deepwave(state: dict[str, np.ndarray]) -> di
         mapped[name]=aligned
     return mapped
 
+
+def staggered_receiver_index_to_deepwave(
+    mode: str,
+    receiver_index_zyx: tuple[int,int,int],
+) -> tuple[int,int,int]:
+    """Convert a local receiver index to Deepwave's component-staggered index."""
+    if mode not in {"P","SV"}:
+        raise ValueError("mode must be P or SV")
+    z,y,x=receiver_index_zyx
+    if min(z,y,x)<1:
+        raise ValueError("Receiver index must be at least one cell from the lower grid edge")
+    if mode=="P":  # vx is shifted along x
+        return z,y,x-1
+    # vz is shifted along z
+    return z-1,y,x
+
 def compare_staggered_solver_wavefields_with_deepwave(
     output_dir="deepwave_reference",
     nx: int=128,
@@ -495,16 +511,15 @@ def compare_staggered_solver_wavefields_with_deepwave(
         lamb_t=torch.as_tensor(material_lam,dtype=torch.float32,device=device)
         mu_t=torch.as_tensor(material_mu,dtype=torch.float32,device=device)
         buoyancy_t=torch.as_tensor(material_buoyancy,dtype=torch.float32,device=device)
-        # Deepwave x-velocity receivers live on x-faces; align their index
-        # with the in-repo x-face receiver. The z-velocity receiver lies at
-        # the cell-centre x index and therefore uses the same integer index.
+        # The receiver's component determines which coordinate is staggered:
+        # vx shifts along x; vz shifts along z.
         deepwave_receiver_indices=[
-            index-1 if mode=="P" else index for index in receiver_indices
+            staggered_receiver_index_to_deepwave(
+                mode,(receiver_z,receiver_y,index)
+            )
+            for index in receiver_indices
         ]
-        coords=np.asarray(
-            [[receiver_z,receiver_y,index] for index in deepwave_receiver_indices],
-            dtype=np.int64
-        )
+        coords=np.asarray(deepwave_receiver_indices,dtype=np.int64)
         loc=torch.as_tensor(coords[None,:,:],dtype=torch.long,device=device)
         channel="x" if mode=="P" else "z"
         kwargs={
@@ -627,6 +642,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
         "interface_index_x":interface_index if two_layer_model else None,
         "source_index_x":source_x_index,
         "receiver_indices_x":receiver_indices,
+        "deepwave_receiver_indices_zyx":deepwave_receiver_indices,
         "steps":steps,
         "mode_comparisons":result_rows,
         "overall_wavefield_match_status":(
