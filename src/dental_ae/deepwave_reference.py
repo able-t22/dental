@@ -363,6 +363,9 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         outdir/"matched_interface",two_layer_model=True
     )
     milled_slot=run_deepwave_milled_slot_reference(outdir)
+    matched_voxel_cavity=compare_voxel_cavity_waveforms_with_deepwave(
+        outdir/"matched_voxel_cavity"
+    )
     report={
         "evidence_type":"synthetic external full-3D staggered-grid elastic reference suite",
         "third_party_solver":"Deepwave",
@@ -370,11 +373,12 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         "normal_incidence_interface":interface,
         "traction_free_SH_surface":surface,
         "milled_slot_free_surface":milled_slot,
+        "matched_voxel_cavity_waveform_comparison":matched_voxel_cavity,
         "matched_homogeneous_wavefield_control":matched_homogeneous,
         "matched_two_layer_wavefield_comparison":matched_interface,
         "limitations":[
             "Independent external solver comparison is restricted to the specified planar two-layer and flat-surface cases.",
-            "No external-model comparison for irregular dental milling geometry or crack-source fracture physics has yet been performed.",
+            "The matched voxel-cavity comparison covers one idealised open rectangular slot; measured toolpaths, curved/topographic cavities and crack-source fracture physics remain unvalidated.",
             "The reference material is isotropic Y-TZP literature baseline, not a measured specimen.",
             "All outputs are synthetic numerical results, not physical validation.",
         ],
@@ -848,3 +852,322 @@ def run_deepwave_milled_slot_reference(
     )
     pd.DataFrame(rows).to_csv(outdir/"deepwave_milled_slot_metrics.csv",index=False)
     return report
+
+
+def compare_voxel_cavity_waveforms_with_deepwave(
+    output_dir="deepwave_reference/matched_voxel_cavity",
+    nx: int = 128,
+    ny: int = 48,
+    nz: int = 64,
+    dx_mm: float = 0.5,
+    steps: int = 1400,
+    frequency_hz: float = 300.0e3,
+    cfl_target: float = 0.25,
+    pml_width: int = 4,
+) -> dict:
+    """Compare matched local/Deepwave receiver traces for a finite voxel cavity.
+
+    The local solver is initialized first. Its nine staggered velocity/stress
+    arrays are transferred unchanged (apart from the documented coordinate
+    re-indexing) into Deepwave. Both solvers use the same solid/vacuum mask,
+    homogeneous isotropic material and receiver points. The outer six-cell
+    vacuum shell prevents the local solver's periodic array boundary from
+    touching the elastic stock during the comparison.
+    """
+    try:
+        import torch
+        import deepwave
+    except ImportError as exc:
+        raise RuntimeError(
+            "The matched voxel-cavity comparison requires PyTorch and Deepwave."
+        ) from exc
+
+    from .staggered_elastic_reference import (
+        StaggeredConfig3D,
+        StaggeredElasticFDTD3D,
+    )
+
+    if nx < 100 or ny < 40 or nz < 48:
+        raise ValueError("The matched voxel-cavity grid is too small for its fixed geometry")
+    if steps < 100 or not (0 < cfl_target < 0.5):
+        raise ValueError("Invalid step count or CFL target")
+    torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
+    device = torch.device("cpu")
+    dx = dx_mm * 1e-3
+    cfg = StaggeredConfig3D(
+        shape=(nx, ny, nz),
+        dx_m=dx,
+        density_kg_m3=6030.0,
+        young_modulus_pa=211.0e9,
+        poisson_ratio=0.312,
+        cfl_target=cfl_target,
+    )
+
+    # The active stock is surrounded by a six-cell vacuum shell. The open slot
+    # meets the top stock surface and has finite x/y extent and a flat floor.
+    shell = 6
+    solid = np.zeros(cfg.shape, dtype=bool)
+    solid[shell:nx-shell, shell:ny-shell, shell:nz-shell] = True
+    slot_x = (55, 77)
+    slot_y = (12, 36)
+    slot_z = (6, 26)
+    solid[slot_x[0]:slot_x[1], slot_y[0]:slot_y[1], slot_z[0]:slot_z[1]] = False
+
+    source_x = 25
+    source_y = ny // 2
+    source_z = 18
+    receiver_points = {
+        "upstream": (42, source_y, source_z),
+        "downstream": (105, source_y, source_z),
+        "below_slot": ((slot_x[0] + slot_x[1]) // 2, source_y, 32),
+        "lateral_bypass": ((slot_x[0] + slot_x[1]) // 2, slot_y[1] + 2, source_z),
+    }
+    solver = StaggeredElasticFDTD3D(cfg)
+    solver.set_solid_mask(solid)
+    init = solver.initialize_plane_wave_packet(
+        "P",
+        frequency_hz,
+        source_x * dx,
+        sigma_x_m=5.0 * dx,
+        kz_mode=0,
+        amplitude_m=1.0e-9,
+    )
+
+    initial_state = {
+        "vx_0": solver.vx.transpose(2, 1, 0).copy(),
+        "vy_0": solver.vy.transpose(2, 1, 0).copy(),
+        "vz_0": solver.vz.transpose(2, 1, 0).copy(),
+        "sigmaxx_0": solver.sxx.transpose(2, 1, 0).copy(),
+        "sigmayy_0": solver.syy.transpose(2, 1, 0).copy(),
+        "sigmazz_0": solver.szz.transpose(2, 1, 0).copy(),
+        "sigmaxy_0": solver.sxy.transpose(2, 1, 0).copy(),
+        "sigmaxz_0": solver.sxz.transpose(2, 1, 0).copy(),
+        "sigmayz_0": solver.syz.transpose(2, 1, 0).copy(),
+    }
+    initial_state = align_inrepo_staggered_state_to_deepwave(initial_state)
+
+    material_lam = np.where(solid, solver.lam, 0.0).transpose(2, 1, 0).copy()
+    material_mu = np.where(solid, solver.mu, 0.0).transpose(2, 1, 0).copy()
+    material_buoyancy_xyz = np.zeros(cfg.shape, dtype=float)
+    material_buoyancy_xyz[solid] = 1.0 / solver.rho[solid]
+    material_buoyancy = material_buoyancy_xyz.transpose(2, 1, 0).copy()
+
+    tensor_state = {
+        name: torch.as_tensor(value[None, ...], dtype=torch.float32, device=device)
+        for name, value in initial_state.items()
+    }
+    lamb_t = torch.as_tensor(material_lam, dtype=torch.float32, device=device)
+    mu_t = torch.as_tensor(material_mu, dtype=torch.float32, device=device)
+    buoyancy_t = torch.as_tensor(material_buoyancy, dtype=torch.float32, device=device)
+
+    points_zyx = [(k, j, i) for i, j, k in receiver_points.values()]
+    receiver_locations_x = np.asarray([
+        staggered_receiver_index_to_deepwave("P", point)
+        for point in points_zyx
+    ], dtype=np.int64)
+    receiver_locations_z = np.asarray([
+        staggered_receiver_index_to_deepwave("SV", point)
+        for point in points_zyx
+    ], dtype=np.int64)
+    loc_x = torch.as_tensor(
+        receiver_locations_x[None, ...], dtype=torch.long, device=device
+    )
+    loc_z = torch.as_tensor(
+        receiver_locations_z[None, ...], dtype=torch.long, device=device
+    )
+
+    with torch.no_grad():
+        out = deepwave.elastic(
+            lamb_t,
+            mu_t,
+            buoyancy_t,
+            dx,
+            cfg.dt_s,
+            initial_state=tensor_state,
+            nt=steps + 1,
+            accuracy=2,
+            pml_width=pml_width,
+            pml_freq=frequency_hz,
+            courant_number=cfl_target,
+            surface_method="ivm",
+            backend="auto",
+            check_output_finite=True,
+            receiver_locations_x=loc_x,
+            receiver_locations_z=loc_z,
+        )
+
+    internal_dt = float(out.info.internal_dt)
+    step_ratio = int(out.info.step_ratio)
+    solver.dt = internal_dt
+    solver.actual_cfl = solver.max_cp * solver.dt * np.sqrt(3.0) / solver.dx
+    if solver.actual_cfl >= 0.5:
+        raise RuntimeError(
+            f"Deepwave internal timestep implies an unsafe local CFL of {solver.actual_cfl:.4f}"
+        )
+
+    local_x = np.empty((len(receiver_points), steps), dtype=float)
+    local_z = np.empty_like(local_x)
+    output_index = 0
+    ordered_points = list(receiver_points.values())
+    for n in range(steps * step_ratio):
+        solver.step()
+        if (n + 1) % step_ratio == 0:
+            for receiver_index, (i, j, k) in enumerate(ordered_points):
+                local_x[receiver_index, output_index] = solver.vx[i, j, k]
+                local_z[receiver_index, output_index] = solver.vz[i, j, k]
+            output_index += 1
+    if output_index != steps:
+        raise RuntimeError("Local cavity trace did not produce the expected output samples")
+
+    deepwave_x = (
+        out.receiver_amplitudes_x.detach().cpu().numpy()[0, :, 1:steps + 1]
+    )
+    deepwave_z = (
+        out.receiver_amplitudes_z.detach().cpu().numpy()[0, :, 1:steps + 1]
+    )
+    time_s = np.arange(steps, dtype=float) * cfg.dt_s
+    cp = cfg.cp_m_s
+    slot_arrival_s = (slot_x[0] - source_x) * dx / cp
+    rows = []
+    traces = {"time_us": time_s * 1e6}
+
+    def trace_metrics(a: np.ndarray, b: np.ndarray, lo: int, hi: int) -> dict:
+        a, b = np.asarray(a[lo:hi]), np.asarray(b[lo:hi])
+        relative_l2 = float(np.linalg.norm(a - b) / (np.linalg.norm(a) + 1e-30))
+        corr = (
+            float(np.corrcoef(a, b)[0, 1])
+            if len(a) > 5 and np.std(a) > 0 and np.std(b) > 0
+            else 0.0
+        )
+        best_corr = -np.inf
+        best_l2 = np.inf
+        best_lag = 0
+        for shift in range(-50, 51):
+            if shift < 0:
+                aa, bb = a[-shift:], b[:len(b) + shift]
+            elif shift > 0:
+                aa, bb = a[:len(a) - shift], b[shift:]
+            else:
+                aa, bb = a, b
+            if len(aa) <= 5 or np.std(aa) == 0 or np.std(bb) == 0:
+                continue
+            candidate_corr = float(np.corrcoef(aa, bb)[0, 1])
+            if np.isfinite(candidate_corr) and candidate_corr > best_corr:
+                best_corr = candidate_corr
+                best_lag = shift
+                best_l2 = float(
+                    np.linalg.norm(aa - bb) / (np.linalg.norm(aa) + 1e-30)
+                )
+        return {
+            "relative_l2_error_first_arrival_window": relative_l2,
+            "correlation_first_arrival_window": corr,
+            "best_integer_lag_samples": int(best_lag),
+            "relative_l2_error_best_lag": float(best_l2),
+            "correlation_best_lag": float(best_corr if np.isfinite(best_corr) else 0.0),
+        }
+
+    point_names = list(receiver_points)
+    for component, local, external in (
+        ("vx", local_x, deepwave_x),
+        ("vz", local_z, deepwave_z),
+    ):
+        for j, name in enumerate(point_names):
+            i, _, _ = receiver_points[name]
+            if component == "vx":
+                centre_time = abs(i - source_x) * dx / cp
+                half_window_s = 1.5e-6
+            else:
+                # Converted shear energy is generated at the slot; this gate
+                # includes its first scattered arrivals at every receiver.
+                centre_time = slot_arrival_s + 1.2e-6
+                half_window_s = 2.0e-6
+            lo = max(0, int(np.floor((centre_time - half_window_s) / cfg.dt_s)))
+            hi = min(steps, int(np.ceil((centre_time + half_window_s) / cfg.dt_s)))
+            metrics = trace_metrics(local[j], external[j], lo, hi)
+            best_l2 = metrics["relative_l2_error_best_lag"]
+            best_corr = metrics["correlation_best_lag"]
+            status = (
+                "good_trace_agreement"
+                if abs(step_ratio * internal_dt - cfg.dt_s) < 1e-12
+                and best_corr >= 0.90
+                and best_l2 <= 0.30
+                else "mismatch_requires_boundary_or_staggering_review"
+            )
+            row = {
+                "component": component,
+                "receiver": name,
+                "receiver_index_xyz": list(receiver_points[name]),
+                "receiver_index_zyx_deepwave": list(
+                    (receiver_locations_x if component == "vx" else receiver_locations_z)[j]
+                ),
+                "first_arrival_gate_start_us": lo * cfg.dt_s * 1e6,
+                "first_arrival_gate_end_us": hi * cfg.dt_s * 1e6,
+                "same_temporal_step": bool(
+                    abs(step_ratio * internal_dt - cfg.dt_s) < 1e-12
+                ),
+                "finite_local_trace": bool(np.isfinite(local[j]).all()),
+                "finite_deepwave_trace": bool(np.isfinite(external[j]).all()),
+                **metrics,
+                "match_status": status,
+            }
+            rows.append(row)
+            traces[f"local_{component}_{name}"] = local[j]
+            traces[f"deepwave_{component}_{name}"] = external[j]
+
+    outdir = Path(output_dir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(traces).to_csv(
+        outdir / "deepwave_matched_voxel_cavity_receiver_traces.csv",
+        index=False,
+    )
+    pd.DataFrame(rows).to_csv(
+        outdir / "deepwave_matched_voxel_cavity_metrics.csv",
+        index=False,
+    )
+    result = {
+        "evidence_type": "synthetic matched-initial-wavefield comparison for a voxelised 3-D elastic cavity",
+        "external_solver": "Deepwave elastic()",
+        "external_solver_version": getattr(deepwave, "__version__", "unknown"),
+        "grid_order_local": "[x,y,z]",
+        "grid_order_deepwave": "[z,y,x]",
+        "grid_shape_xyz": [nx, ny, nz],
+        "grid_spacing_mm": dx_mm,
+        "time_steps": steps,
+        "requested_output_dt_ns": float(cfg.dt_s * 1e9),
+        "deepwave_internal_dt_ns": float(internal_dt * 1e9),
+        "deepwave_step_ratio": step_ratio,
+        "local_cfl_after_timestep_match": float(solver.actual_cfl),
+        "accuracy": 2,
+        "pml_width_cells": pml_width,
+        "surface_method": "improved vacuum method",
+        "material_model": "homogeneous isotropic Y-TZP baseline; zero lambda, mu and buoyancy in void cells",
+        "outer_vacuum_shell_cells": shell,
+        "slot_indices_xyz": {
+            "x": list(slot_x), "y": list(slot_y), "z": list(slot_z)
+        },
+        "source_index_xyz": [source_x, source_y, source_z],
+        "receiver_indices_xyz": {
+            name: list(point) for name, point in receiver_points.items()
+        },
+        "initial_wavefield": "all nine staggered velocity/stress components transferred from the local solver after coordinate re-indexing",
+        "receiver_comparisons": rows,
+        "overall_waveform_match_status": (
+            "agreement_on_all_cavity_receivers"
+            if all(row["match_status"] == "good_trace_agreement" for row in rows)
+            else "NOT_VALIDATED: one_or_more_cavity_receivers_show_material_disagreement"
+        ),
+        "all_traces_finite": all(
+            row["finite_local_trace"] and row["finite_deepwave_trace"] for row in rows
+        ),
+        "interpretation_limitations": [
+            "The voxel cavity is a synthetic open rectangular slot, not a measured dental toolpath or a curved milled surface.",
+            "Deepwave uses a vacuum-cell improved-free-surface treatment; the local solver uses explicit solid masks, odd normal-stress ghost extension and traction-free shear-edge masks.",
+            "The outer six-cell vacuum shell keeps the local periodic array boundary away from the elastic stock; Deepwave uses a four-cell outer PML.",
+            "Receiver agreement is a numerical cross-check only; it does not validate fracture-source radiation, anisotropic zirconia, grain boundaries, sensor coupling or actual milling.",
+            "No physical specimens or measured sensor data are used.",
+        ],
+    }
+    (outdir / "deepwave_matched_voxel_cavity_comparison.json").write_text(
+        json.dumps(result, indent=2), encoding="utf-8"
+    )
+    return result
