@@ -79,13 +79,13 @@ def measure_voxel_void_scattering(
     nz: int=16,
     dx_mm: float=0.5,
     frequency_hz: float=300.0e3,
-    steps: int=1100,
+    steps: int=3300,
 ) -> dict:
     """Compare P-packet receiver traces with and without a voxelised internal void."""
     dx=dx_mm*1e-3
     cfg=StaggeredConfig3D(
         shape=(nx,ny,nz),dx_m=dx,density_kg_m3=6030.0,
-        young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.15
+        young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.05
     )
     slot_x=(40,56)
     slot_y=(4,12)
