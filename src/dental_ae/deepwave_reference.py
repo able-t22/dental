@@ -538,16 +538,28 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 **kwargs
             )
         deepwave_trace=getattr(out,f"receiver_amplitudes_{channel}").detach().cpu().numpy()[0]
+        # Deepwave may internally substep the requested dt. Advance the local
+        # solver at that exact internal dt and record once per Deepwave output
+        # interval, so both traces share the same effective temporal grid.
+        internal_dt=float(out.info.internal_dt)
+        step_ratio=int(out.info.step_ratio)
+        solver.dt=internal_dt
+        solver.actual_cfl=solver.max_cp*solver.dt*np.sqrt(3.0)/solver.dx
         local_trace=np.empty((2,steps),dtype=float)
-        for n in range(steps):
+        output_index=0
+        for n in range(steps*step_ratio):
             solver.step()
-            if mode=="P":
-                field=solver.vx
-            else:
-                field=solver.vz
-            local_trace[:,n]=[
-                field[index,receiver_y,receiver_z] for index in receiver_indices
-            ]
+            if (n+1)%step_ratio==0:
+                if mode=="P":
+                    field=solver.vx
+                else:
+                    field=solver.vz
+                local_trace[:,output_index]=[
+                    field[index,receiver_y,receiver_z] for index in receiver_indices
+                ]
+                output_index += 1
+        if output_index!=steps:
+            raise RuntimeError("Local matched trace did not produce the expected output samples")
         # Deepwave includes the supplied initial half-step as its first receiver sample.
         deepwave_aligned=deepwave_trace[:,1:steps+1]
         for j,index in enumerate(receiver_indices):
@@ -591,7 +603,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 best_a,best_b=aw,bw
             best_l2=float(np.linalg.norm(best_a-best_b)/(np.linalg.norm(best_a)+1e-30))
             best_corr=float(overlaps[best_idx])
-            same_temporal_step=(int(out.info.step_ratio)==1)
+            same_temporal_step=bool(abs(solver.dt-float(out.info.internal_dt)) <= 1e-15)
             match_status=(
                 "good_trace_agreement"
                 if same_temporal_step and best_corr>=0.90 and best_l2<=0.30
@@ -610,7 +622,8 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 "best_integer_lag_samples":best_shift,
                 "relative_l2_error_best_lag":best_l2,
                 "correlation_best_lag":best_corr,
-                "deepwave_step_ratio":int(out.info.step_ratio),
+                "deepwave_step_ratio":step_ratio,
+                "local_internal_steps_per_output":step_ratio,
                 "same_temporal_step_as_inrepo":same_temporal_step,
                 "deepwave_internal_dt_ns":float(out.info.internal_dt*1e9),
                 "in_repo_dt_ns":float(cfg.dt_s*1e9),
@@ -653,7 +666,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
         "interpretation_limitations":[
             "The external solver receives the same discretely initialized wavefield and same material arrays as the in-repository staggered solver.",
             "Deepwave uses 4-cell PML boundaries while the in-repository solver has periodic boundaries; the chosen receivers are away from x-PML and the wavefield is uniform across y/z.",
-            "The local solver and Deepwave are configured at the same 2.07 ns-scale time step (CFL target 0.05); Deepwave step_ratio is reported to confirm whether additional substepping occurred.",
+            "Deepwave may internally substep its requested output interval; the local solver is advanced at Deepwave's reported internal_dt and downsampled at the same step_ratio before trace comparison.",
             "The current local solver is second-order in space; Deepwave is called with second-order accuracy for closer stencil matching.",
             "The receiver traces use a staggered half-time convention; the initial Deepwave sample is removed before comparison.",
             "This tests matched linear elastic propagation for normal-incidence P and SV waves across a planar two-material interface, not irregular milled boundaries or crack-source radiation.",
