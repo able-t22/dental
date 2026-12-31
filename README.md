@@ -163,3 +163,5 @@ After correcting the oblique initial velocity locations, the two-material 3-D co
 Matched Deepwave receiver coordinates are also component-specific: P comparison uses the (v_x) receiver shifted along x, while SV comparison uses the (v_z) receiver shifted along z. The helper is covered by regression tests so the receiver samples are taken at the same physical staggered coordinate.
 
 For matched wavefield comparison, the in-repository solver now advances at Deepwave's reported internal time step and records after the same number of internal substeps per output sample. This avoids comparing a single local update against a Deepwave output sample that represents multiple internal updates. The JSON records both internal and output timesteps separately.
+
+The matched-wavefield comparison retains the full x propagation path and source/interface/receiver indices but reduces the transverse y/z grid to 16×16. The packets are normally incident and uniform across y/z, so this changes computational cost without reducing the tested x travel path; Deepwave retains a four-cell PML on the transverse faces.
