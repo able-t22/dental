@@ -83,3 +83,22 @@ def test_cyclic_staggered_closure_cannot_increase_elastic_stress_energy():
     assert after <= before * (1.0 + 1e-12)
     assert result["junction_count"] == len(projectors)
     assert result["max_relative_traction_residual"] < 1.0
+
+
+def test_xy_edge_projection_preserves_admissible_edge_parallel_stress():
+    *_, projectors = _geometry()
+    projector = next(
+        item for item in projectors
+        if item.constraint_rank == 5
+        and (1, 0, 0) in item.normals
+        and (0, 1, 0) in item.normals
+    )
+    # At an x/y edge, sigma_zz is parallel to the edge and is already in the
+    # joint traction kernel. The projection must leave this admissible state.
+    values = np.zeros(len(projector.dofs), dtype=float)
+    for index, dof in enumerate(projector.dofs):
+        if dof[0] == "szz":
+            values[index] = 1.0
+    np.testing.assert_allclose(projector.operator @ values, 0.0, atol=1e-12)
+    projected = values - projector.correction @ (projector.operator @ values)
+    np.testing.assert_allclose(projected, values, atol=1e-12, rtol=1e-12)
