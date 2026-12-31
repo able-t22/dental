@@ -1,7 +1,7 @@
-"""Recompute matched cavity receiver-waveform metrics from saved CSV evidence.
+"""Recompute matched cavity receiver-waveform metrics from a supplied CSV.
 
 Run from the repository root:
-  python scripts/audit_junction_receivers.py
+  python scripts/audit_junction_receivers.py /path/to/deepwave_finite_slot_matched_receiver_traces.csv
 
 This audits existing traces; it does not run Deepwave or the local elastic solver.
 """
@@ -62,17 +62,15 @@ def metrics(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    default_csv = Path(
-        "independent_validation/junction_traction/evidence/"
-        "deepwave_finite_slot_matched_receiver_traces.csv"
-    )
-    parser.add_argument("csv_path", type=Path, nargs="?", default=default_csv)
+    parser.add_argument("csv_path", type=Path, help="Matched local-solver/Deepwave receiver CSV")
     parser.add_argument(
         "--out-dir",
         type=Path,
         default=Path("independent_validation/junction_traction/deepwave_audit"),
     )
     args = parser.parse_args()
+    if not args.csv_path.is_file():
+        raise FileNotFoundError(f"Receiver-trace CSV not found: {args.csv_path}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(args.csv_path)
