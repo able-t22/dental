@@ -204,6 +204,15 @@ class StaggeredElasticFDTD3D:
         self.solid_face_x = left_x | right_x
         self.solid_face_y = left_y | right_y
         self.solid_face_z = left_z | right_z
+        # Dual control volumes for face-centred velocities are full-sized
+        # inside the solid and half-sized at a traction-free boundary face.
+        self.solid_face_fraction_x = 0.5*(left_x.astype(float)+right_x.astype(float))
+        self.solid_face_fraction_y = 0.5*(left_y.astype(float)+right_y.astype(float))
+        self.solid_face_fraction_z = 0.5*(left_z.astype(float)+right_z.astype(float))
+        if self.cfg.free_surface_top:
+            self.solid_face_fraction_z[:,:,0] = np.where(
+                self.solid_face_z[:,:,0], 0.5, 0.0
+            )
 
         rho_left_x = np.roll(r, 1, axis=0)
         rho_left_y = np.roll(r, 1, axis=1)
@@ -424,7 +433,7 @@ class StaggeredElasticFDTD3D:
         dvx = (d_sxx
                +(np.roll(self.sxy,-1,axis=1)-self.sxy)
                +(np.roll(self.sxz,-1,axis=2)-self.sxz))/d
-        dvy = ((self.sxy-np.roll(self.sxy,1,axis=0))
+        dvy = ((np.roll(self.sxy,-1,axis=0)-self.sxy)
                +d_syy
                +(np.roll(self.syz,-1,axis=2)-self.syz))/d
         dvz = ((np.roll(self.sxz,-1,axis=0)-self.sxz)
@@ -472,6 +481,87 @@ class StaggeredElasticFDTD3D:
             self.syz[:,:,0] = 0.0
         self.step_count += 1
 
+    def discrete_power_balance(self) -> dict:
+        """Check the semi-discrete momentum/strain power identity.
+
+        The face-centred velocity inner product uses half dual volumes at
+        solid/void interfaces. The returned residual should be near roundoff
+        when the momentum and strain operators are exact weighted adjoints.
+        """
+        d = self.dx
+        left_x = np.roll(self.solid_mask, 1, axis=0)
+        left_y = np.roll(self.solid_mask, 1, axis=1)
+        left_z = np.roll(self.solid_mask, 1, axis=2)
+        d_sxx = self.sxx - np.roll(self.sxx, 1, axis=0)
+        d_syy = self.syy - np.roll(self.syy, 1, axis=1)
+        d_szz = self.szz - np.roll(self.szz, 1, axis=2)
+        only_right_x = (~left_x) & self.solid_mask
+        only_left_x = left_x & (~self.solid_mask)
+        only_right_y = (~left_y) & self.solid_mask
+        only_left_y = left_y & (~self.solid_mask)
+        only_right_z = (~left_z) & self.solid_mask
+        only_left_z = left_z & (~self.solid_mask)
+        d_sxx[only_right_x] = 2.0*self.sxx[only_right_x]
+        d_sxx[only_left_x] = -2.0*np.roll(self.sxx, 1, axis=0)[only_left_x]
+        d_syy[only_right_y] = 2.0*self.syy[only_right_y]
+        d_syy[only_left_y] = -2.0*np.roll(self.syy, 1, axis=1)[only_left_y]
+        d_szz[only_right_z] = 2.0*self.szz[only_right_z]
+        d_szz[only_left_z] = -2.0*np.roll(self.szz, 1, axis=2)[only_left_z]
+        d_sxx[~self.solid_face_x] = 0.0
+        d_syy[~self.solid_face_y] = 0.0
+        d_szz[~self.solid_face_z] = 0.0
+
+        momentum_x = (
+            d_sxx + np.roll(self.sxy, -1, axis=1) - self.sxy
+            + np.roll(self.sxz, -1, axis=2) - self.sxz
+        ) / d
+        momentum_y = (
+            np.roll(self.sxy, -1, axis=0) - self.sxy + d_syy
+            + np.roll(self.syz, -1, axis=2) - self.syz
+        ) / d
+        momentum_z = (
+            np.roll(self.sxz, -1, axis=0) - self.sxz
+            + np.roll(self.syz, -1, axis=1) - self.syz + d_szz
+        ) / d
+        momentum_x[~self.solid_face_x] = 0.0
+        momentum_y[~self.solid_face_y] = 0.0
+        momentum_z[~self.solid_face_z] = 0.0
+
+        exx = (np.roll(self.vx, -1, axis=0) - self.vx) / d
+        eyy = (np.roll(self.vy, -1, axis=1) - self.vy) / d
+        ezz = (np.roll(self.vz, -1, axis=2) - self.vz) / d
+        gxy = (
+            self.vx - np.roll(self.vx, 1, axis=1)
+            + self.vy - np.roll(self.vy, 1, axis=0)
+        ) / d
+        gxz = (
+            self.vx - np.roll(self.vx, 1, axis=2)
+            + self.vz - np.roll(self.vz, 1, axis=0)
+        ) / d
+        gyz = (
+            self.vy - np.roll(self.vy, 1, axis=2)
+            + self.vz - np.roll(self.vz, 1, axis=1)
+        ) / d
+
+        kinetic_power = np.sum(
+            self.solid_face_fraction_x*self.vx*momentum_x
+            + self.solid_face_fraction_y*self.vy*momentum_y
+            + self.solid_face_fraction_z*self.vz*momentum_z
+        ) * d**3
+        elastic_power = np.sum(
+            self.sxx*exx + self.syy*eyy + self.szz*ezz
+            + self.sxy*gxy + self.sxz*gxz + self.syz*gyz
+        ) * d**3
+        residual = float(kinetic_power + elastic_power)
+        scale = abs(float(kinetic_power)) + abs(float(elastic_power)) + 1e-30
+        return {
+            "momentum_power_w": float(kinetic_power),
+            "elastic_power_w": float(elastic_power),
+            "power_balance_residual_w": residual,
+            "relative_power_balance_residual": float(abs(residual)/scale),
+            "interpretation": "semi-discrete operator identity; not a physical energy measurement",
+        }
+
     def run(self, steps: int, record_points=()):
         if steps < 1:
             raise ValueError("steps must be positive")
@@ -494,8 +584,11 @@ class StaggeredElasticFDTD3D:
         exy = self.sxy/(2.0*self.mu_xy)
         exz = self.sxz/(2.0*self.mu_xz)
         eyz = self.syz/(2.0*self.mu_yz)
-        kinetic = 0.5*(self.rho_x*self.vx**2+self.rho_y*self.vy**2
-                       +self.rho_z*self.vz**2)
+        kinetic = 0.5*(
+            self.rho_x*self.solid_face_fraction_x*self.vx**2
+            +self.rho_y*self.solid_face_fraction_y*self.vy**2
+            +self.rho_z*self.solid_face_fraction_z*self.vz**2
+        )
         strain = 0.5*(self.sxx*exx+self.syy*eyy+self.szz*ezz
                       +2*self.sxy*exy+2*self.sxz*exz+2*self.syz*eyz)
         return float(np.sum(kinetic+strain)*self.dx**3)
