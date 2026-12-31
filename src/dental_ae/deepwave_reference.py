@@ -432,6 +432,15 @@ def compare_staggered_solver_wavefields_with_deepwave(
             "sigmaxz_0":solver.sxz.transpose(2,1,0).copy(),
             "sigmayz_0":solver.syz.transpose(2,1,0).copy(),
         }
+        # The in-repo scheme stores x-face fields at x=i*dx, while Deepwave
+        # stores them at x=(i+1/2)*dx relative to its stress-node origin.
+        # To represent the same physical fields, re-index vx and x-oriented
+        # shear stresses one cell toward the negative Deepwave x index.
+        for staggered_x_name in ("vx_0","sigmaxy_0","sigmaxz_0"):
+            field=initial_state[staggered_x_name]
+            aligned=np.zeros_like(field)
+            aligned[..., :-1]=field[..., 1:]
+            initial_state[staggered_x_name]=aligned
         material_lam=solver.lam.transpose(2,1,0).copy()
         material_mu=solver.mu.transpose(2,1,0).copy()
         material_buoyancy=(1.0/solver.rho).transpose(2,1,0).copy()
@@ -442,8 +451,14 @@ def compare_staggered_solver_wavefields_with_deepwave(
         lamb_t=torch.as_tensor(material_lam,dtype=torch.float32,device=device)
         mu_t=torch.as_tensor(material_mu,dtype=torch.float32,device=device)
         buoyancy_t=torch.as_tensor(material_buoyancy,dtype=torch.float32,device=device)
+        # Deepwave x-velocity receivers live on x-faces; align their index
+        # with the in-repo x-face receiver. The z-velocity receiver lies at
+        # the cell-centre x index and therefore uses the same integer index.
+        deepwave_receiver_indices=[
+            index-1 if mode=="P" else index for index in receiver_indices
+        ]
         coords=np.asarray(
-            [[receiver_z,receiver_y,index] for index in receiver_indices],
+            [[receiver_z,receiver_y,index] for index in deepwave_receiver_indices],
             dtype=np.int64
         )
         loc=torch.as_tensor(coords[None,:,:],dtype=torch.long,device=device)
