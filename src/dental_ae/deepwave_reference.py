@@ -425,9 +425,9 @@ def align_inrepo_staggered_state_to_deepwave(state: dict[str, np.ndarray]) -> di
 
 def compare_staggered_solver_wavefields_with_deepwave(
     output_dir="deepwave_reference",
-    nx: int=160,
-    ny: int=32,
-    nz: int=32,
+    nx: int=128,
+    ny: int=24,
+    nz: int=24,
     dx_mm: float=0.5,
     steps: int=6400,
     accuracy: int=2,
@@ -516,7 +516,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
                 initial_state=tensor_state,
                 nt=steps+1,
                 accuracy=accuracy,
-                pml_width=8,
+                pml_width=4,
                 courant_number=cfg.cfl_target,
                 backend="auto",
                 check_output_finite=True,
@@ -636,7 +636,7 @@ def compare_staggered_solver_wavefields_with_deepwave(
         ),
         "interpretation_limitations":[
             "The external solver receives the same discretely initialized wavefield and same material arrays as the in-repository staggered solver.",
-            "Deepwave uses PML boundaries while the in-repository solver has periodic boundaries; the chosen time window is before x-boundary wraparound, and the wavefield is uniform across y/z.",
+            "Deepwave uses 4-cell PML boundaries while the in-repository solver has periodic boundaries; the chosen receivers are away from x-PML and the wavefield is uniform across y/z.",
             "The local solver and Deepwave are configured at the same 2.07 ns-scale time step (CFL target 0.05); Deepwave step_ratio is reported to confirm whether additional substepping occurred.",
             "The current local solver is second-order in space; Deepwave is called with second-order accuracy for closer stencil matching.",
             "The receiver traces use a staggered half-time convention; the initial Deepwave sample is removed before comparison.",
