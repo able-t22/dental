@@ -167,6 +167,11 @@ def measure_voxel_void_scattering(
         "flat_energy_max_over_initial":flat["maximum_energy_ratio"],
         "void_energy_max_over_initial":void["maximum_energy_ratio"],
         "void_energy_min_over_initial":void["minimum_energy_ratio"],
+        "stability_status":(
+            "bounded_for_this_configuration"
+            if void["maximum_energy_ratio"]<1.5
+            else "UNSTABLE: energy_growth_exceeds_1.5x"
+        ),
         "flat_energy_checkpoints":flat["energy_checkpoints"],
         "void_energy_checkpoints":void["energy_checkpoints"],
         "flat_energy_history_finite":flat["finite_energy"],
