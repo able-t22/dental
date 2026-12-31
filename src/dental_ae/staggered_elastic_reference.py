@@ -11,6 +11,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
+from .staggered_junction import (
+    apply_staggered_junction_closure,
+    build_staggered_junction_projectors,
+)
+
 
 @dataclass(frozen=True)
 class StaggeredConfig3D:
@@ -21,6 +26,9 @@ class StaggeredConfig3D:
     poisson_ratio: float = 0.312
     cfl_target: float = 0.28
     free_surface_top: bool = False
+    rank_aware_junction_closure: bool = False
+    junction_closure_sweeps: int = 48
+    junction_closure_tolerance: float = 1.0e-7
 
     def __post_init__(self):
         if len(self.shape) != 3 or min(self.shape) < 4:
@@ -31,6 +39,8 @@ class StaggeredConfig3D:
             raise ValueError("Poisson ratio must lie in (-0.95, 0.49)")
         if not (0 < self.cfl_target < 0.5):
             raise ValueError("Use a conservative CFL target in (0, 0.5)")
+        if self.junction_closure_sweeps < 1 or self.junction_closure_tolerance <= 0:
+            raise ValueError("Junction closure sweeps and tolerance must be positive")
 
     @staticmethod
     def lame(E: float, nu: float) -> tuple[float, float]:
@@ -268,6 +278,14 @@ class StaggeredElasticFDTD3D:
         if self.actual_cfl >= 0.5:
             raise ValueError("Configured time step exceeds the conservative CFL guard")
 
+        self.junction_projectors = ()
+        if self.cfg.rank_aware_junction_closure:
+            self.junction_projectors = build_staggered_junction_projectors(
+                self.solid_mask, self.lam, self.mu,
+                self.mu_xy, self.mu_xz, self.mu_yz,
+                self.solid_edge_xy, self.solid_edge_xz, self.solid_edge_yz,
+            )
+
     def _apply_solid_mask_to_wavefields(self):
         """Set stresses in void cells and shear stresses on free edges to zero."""
         if not hasattr(self, "sxx"):
@@ -281,6 +299,27 @@ class StaggeredElasticFDTD3D:
         self.vx[~self.solid_face_x] = 0.0
         self.vy[~self.solid_face_y] = 0.0
         self.vz[~self.solid_face_z] = 0.0
+
+    def apply_rank_aware_junction_closure(self):
+        """Project shared edge/corner stress traces into all incident traction kernels."""
+        if not self.cfg.rank_aware_junction_closure or not self.junction_projectors:
+            return {
+                "junction_count": 0,
+                "sweeps": 0,
+                "max_relative_traction_residual": 0.0,
+                "converged": True,
+            }
+        fields = {
+            "sxx": self.sxx, "syy": self.syy, "szz": self.szz,
+            "sxy": self.sxy, "sxz": self.sxz, "syz": self.syz,
+        }
+        self.last_junction_diagnostics = apply_staggered_junction_closure(
+            fields,
+            self.junction_projectors,
+            max_sweeps=self.cfg.junction_closure_sweeps,
+            tolerance=self.cfg.junction_closure_tolerance,
+        )
+        return self.last_junction_diagnostics
 
     def set_solid_mask(self, solid_mask):
         """Set solid cells; void-adjacent normal faces use odd ghost stress and shear edges are traction-free.
@@ -401,6 +440,8 @@ class StaggeredElasticFDTD3D:
         self.sxy.fill(0.0)
         self.syz.fill(0.0)
         self._apply_solid_mask_to_wavefields()
+        if self.cfg.rank_aware_junction_closure:
+            self.apply_rank_aware_junction_closure()
         return {
             "mode": mode, "frequency_hz": float(frequency_hz),
             "kx_rad_m": kx, "kz_rad_m": kz, "wavenumber_rad_m": k,
@@ -489,6 +530,8 @@ class StaggeredElasticFDTD3D:
             # Shear tractions on the z=0 face are enforced exactly.
             self.sxz[:,:,0] = 0.0
             self.syz[:,:,0] = 0.0
+        if self.cfg.rank_aware_junction_closure:
+            self.apply_rank_aware_junction_closure()
         self.step_count += 1
 
     def run(self, steps: int, record_points=()):

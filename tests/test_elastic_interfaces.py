@@ -197,3 +197,32 @@ def test_voxelised_free_surface_operator_has_roundoff_power_balance(geometry):
     assert abs(result["total_power_w"]) <= (
         1e-12 * (abs(result["kinetic_power_w"]) + abs(result["elastic_power_w"]) + 1e-30)
     )
+
+
+def test_rank_aware_junction_closure_is_energy_nonincreasing_and_power_compatible():
+    cfg = StaggeredConfig3D(
+        shape=(12, 12, 12),
+        dx_m=1.0e-3,
+        cfl_target=0.10,
+        rank_aware_junction_closure=True,
+        junction_closure_sweeps=48,
+        junction_closure_tolerance=1.0e-7,
+    )
+    solver = StaggeredElasticFDTD3D(cfg)
+    solid = np.ones(cfg.shape, dtype=bool)
+    solid[4:8, 4:8, 4:8] = False
+    solver.set_solid_mask(solid)
+    assert solver.junction_projectors
+    rng = np.random.default_rng(20261231)
+    for name in ("sxx", "syy", "szz", "sxy", "sxz", "syz"):
+        getattr(solver, name)[:] = rng.normal(size=cfg.shape)
+    solver._apply_solid_mask_to_wavefields()
+    energy_before = solver.energy()
+    diagnostics = solver.apply_rank_aware_junction_closure()
+    energy_after = solver.energy()
+    assert energy_after <= energy_before * (1.0 + 1e-12)
+    assert diagnostics["junction_count"] > 0
+    assert diagnostics["converged"]
+    assert diagnostics["constraint_ranks"] == [5, 6]
+    power = solver.instantaneous_power_balance()
+    assert power["relative_power_imbalance"] < 1e-12
