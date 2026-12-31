@@ -27,6 +27,51 @@ def _two_materials():
 
 
 
+
+def measure_heterogeneous_energy_stability(
+    mode: str="P",
+    nx: int=160,
+    ny: int=4,
+    nz: int=4,
+    dx_mm: float=1.0,
+    frequency_hz: float=280.0e3,
+    steps: int=900,
+) -> dict:
+    """Track discrete energy for P/SV propagation across a two-layer interface."""
+    if mode not in {"P","SV"}:
+        raise ValueError("mode must be P or SV")
+    dx=dx_mm*1e-3
+    m1,m2=_two_materials()
+    cfg=StaggeredConfig3D(
+        shape=(nx,ny,nz),dx_m=dx,density_kg_m3=m1[0],
+        young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.25
+    )
+    interface_index=nx//2
+    solver=StaggeredElasticFDTD3D(cfg)
+    solver.set_two_layer_x(interface_index,m1,m2)
+    solver.initialize_plane_wave_packet(
+        mode,frequency_hz,source_x_m=20.0*dx,sigma_x_m=5.0*dx,
+        kz_mode=0,amplitude_m=1.0e-9
+    )
+    initial=solver.energy()
+    values=np.empty(steps,dtype=float)
+    for n in range(steps):
+        solver.step()
+        values[n]=solver.energy()
+    return {
+        "mode":mode,
+        "grid_shape":[nx,ny,nz],
+        "grid_spacing_mm":dx_mm,
+        "interface_index_x":interface_index,
+        "steps":steps,
+        "cfl":solver.actual_cfl,
+        "energy_max_over_initial":float(np.max(values)/(initial+1e-30)),
+        "energy_min_over_initial":float(np.min(values)/(initial+1e-30)),
+        "energy_final_over_initial":float(values[-1]/(initial+1e-30)),
+        "finite_energy_history":bool(np.isfinite(values).all()),
+        "evidence_type":"synthetic heterogeneous two-layer energy stability diagnostic",
+    }
+
 def staggered_3d_operator_checks(
     grid_spacings_mm: tuple[float,...]=(2.0,1.0,0.5),
     wavelength_mm: float=24.0
@@ -366,6 +411,10 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     normal_sv=measure_normal_incidence_interface("SV",nx=360,dx_mm=0.5)
     free=measure_free_surface_sh()
     periodic_energy=measure_periodic_energy_stability()
+    heterogeneous_energy=[
+        measure_heterogeneous_energy_stability("P"),
+        measure_heterogeneous_energy_stability("SV"),
+    ]
     operator_comparison=compare_collocated_and_staggered_operators()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
@@ -402,6 +451,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "normal_incidence_SV":normal_sv,
         "free_surface_SH":free,
         "periodic_energy_stability":periodic_energy,
+        "heterogeneous_interface_energy_stability":heterogeneous_energy,
         "operator_dispersion_comparison":operator_comparison,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
@@ -428,6 +478,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     ]
     pd.DataFrame(rows).to_csv(out/"normal_interface_free_surface_metrics.csv",index=False)
     pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
+    pd.DataFrame(heterogeneous_energy).to_csv(out/"heterogeneous_energy_metrics.csv",index=False)
     pd.DataFrame(operator_comparison).to_csv(out/"operator_dispersion_comparison.csv",index=False)
     comp_frame=pd.DataFrame(operator_comparison)
     fig,ax=plt.subplots(figsize=(8,4.5))
