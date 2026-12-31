@@ -6,8 +6,8 @@ This research increment belongs to the zirconia dental-milling acoustic-emission
 
 - `src/dental_ae/junction_traction.py`: traction matrices and the compliance-metric projector for simultaneous face constraints.
 - `tests/test_junction_traction.py`: six algebraic unit tests.
-- `scripts/audit_junction_receivers.py`: reproducible metrics and plot from the archived matched local-solver/Deepwave receiver traces.
-- `independent_validation/junction_traction/`: specification, milestone report, raw comparison evidence, and recalculated receiver metrics.
+- `scripts/audit_junction_receivers.py`: reproducible metrics and plot from a supplied matched local-solver/Deepwave receiver CSV.
+- `independent_validation/junction_traction/`: specification, milestone report, raw two-face boundedness metrics, and recalculated receiver audit summaries.
 
 ## Verification
 
@@ -15,8 +15,10 @@ From the repository root:
 
 ```bash
 python -m pytest -q
-python scripts/audit_junction_receivers.py
+python scripts/audit_junction_receivers.py /path/to/deepwave_finite_slot_matched_receiver_traces.csv
 ```
+
+The full matched receiver time-series CSV is not duplicated in this branch; the archived audit summary is committed under `deepwave_audit/`. Supply the original trace CSV to regenerate the metrics and figure.
 
 The six projector tests verify local algebraic properties only. They do not show that the projector is integrated into the staggered-grid solver or establish a global energy estimate.
 
