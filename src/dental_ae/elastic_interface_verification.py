@@ -216,12 +216,12 @@ def staggered_3d_operator_checks(
                 accel=(solver.sxx-np.roll(solver.sxx,1,axis=0))/(dx*solver.rho_x)
                 basis=np.sin(k*xf)[:,None,None]
             else:
-                # sxy index i is differenced with i-1 at the vy location
-                # x=(i+1/2)dx; place the analytic shear stress at x=(i+1)dx.
-                x_shear=(np.arange(nx)+1.0)*dx
+                # sxy is on the x-face x=i*dx; vy is at x=(i+1/2)dx.
+                # Its momentum derivative therefore uses the forward x-face difference.
+                x_shear=np.arange(nx)*dx
                 wave=np.cos(k*x_shear)
                 solver.sxy[:]=(cfg.mu_pa*kh*wave)[:,None,None]
-                accel=(solver.sxy-np.roll(solver.sxy,1,axis=0))/(dx*solver.rho_y)
+                accel=(np.roll(solver.sxy,-1,axis=0)-solver.sxy)/(dx*solver.rho_y)
                 basis=np.sin(k*xc)[:,None,None]
             basis_3d=np.broadcast_to(basis,solver.cfg.shape)
             omega_sq=-float(np.sum(basis_3d*accel)/
