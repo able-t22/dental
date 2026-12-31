@@ -426,3 +426,21 @@ The verification runner now compares three voxel masks at the same CFL and sourc
 ### 16.2 Current energy-stability finding
 
 The staged mask experiment distinguishes a stable one-normal planar slab from unstable intersecting-face geometries. The two-face slot (finite in x/y, spanning z) and the fully finite 3-D cavity both cross the 1.5× energy bound at approximately step 500. At 3,300 steps their maximum energy ratios are (1.78\times10^{67}) and (3.96\times10^{68}), respectively. The flat control remains near unity. A zero masked-shear residual is not sufficient evidence of a correct traction-free boundary; the unstable energy histories invalidate the finite-geometry receiver traces. The current mask implementation is therefore restricted to the planar-slab proof of concept and must not be used for finite milled cavities until the intersecting-face energy balance is corrected. The report exports planar slab, two-face and finite-slot metrics independently.
+
+### 15.8 Latest Deepwave external-reference metrics
+
+The completed Deepwave suite records the following synthetic numerical results:
+- Normal-incidence two-layer interface: absolute particle-velocity reflection coefficient error 0.02280; transmission coefficient error 0.02799 relative to the analytic impedance solution.
+- Flat traction-free SH surface: measured reflection amplitude ratio 0.6984 against the ideal unit-magnitude coefficient. The source is a finite aperture, so this remains a diffraction/time-window limited check and is not considered a close analytical match.
+- Finite rectangular vacuum slot: all traces finite; slot/flat peak ratios across eight component/receiver channels are 0.547, 0.643, 0.900, 1.001, 0.958, 0.717, 0.858 and 0.559. Several positions therefore show appreciable geometry-dependent attenuation/scattering, while some remain close to the flat reference.
+
+The matched initial-wavefield comparison now advances the local solver at Deepwave's reported internal timestep and records at the same output interval. The report confirms the internal timestep match, but the traces remain discrepant in both homogeneous and two-layer tests: best-lag relative L2 errors are 0.736–0.874 and best-lag correlations are 0.668–0.969. Some SV best lags reach the edge of the ±200-sample search interval, so a larger alignment window would be needed before more detailed interpretation. The report's overall status remains **NOT VALIDATED**. This mismatch means the in-repository staggered solver is not yet independently corroborated by Deepwave even on the matched initial-value cases.
+
+### 16.3 Latest in-repository voxel-mask energy results
+
+The exported staged-geometry report gives a clear distinction between parallel planar faces and intersecting faces:
+- One-normal-direction planar slab: maximum energy 1.1259× initial, marked bounded for this configuration.
+- Two-face slot (finite x/y, spanning z): maximum energy 1.778e67×; first checkpoint above 1.5× occurs at step 500.
+- Fully finite x/y/z rectangular cavity: maximum energy 3.960e68×; first checkpoint above 1.5× occurs at step 500.
+
+The masked shear-traction residual is zero by construction, but this does not ensure a stable traction-free discretisation. The exponential energy growth in intersecting-face cases invalidates their receiver traces. The current in-repository mask is therefore only a planar-slab proof of concept; the two-face and fully finite cavity configurations are explicitly **not validated**. A conservative, energy-stable treatment at intersecting free-surface edges is required before extending the method to actual milled surfaces.
