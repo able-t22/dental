@@ -384,3 +384,7 @@ The local reference stores x-face fields at the integer x coordinate while Deepw
 ### 14.7 Heterogeneous interface energy stability
 
 The interface verification runner now advances P and SV packets through the two-material domain while recording the discrete kinetic-plus-elastic energy at each step. The report includes maximum, minimum and final energy relative to the initial value, the effective CFL and a finite-history flag. This supplements (rather than replaces) the homogeneous periodic energy check and the flat-surface SH check. It is a boundedness diagnostic on this specific synthetic planar interface; it does not constitute a general stability proof for arbitrary heterogeneous or irregular domains.
+
+### 14.8 Oblique packet initialization at staggered component locations
+
+The oblique packet source initializer was corrected so that (v_x) is sampled on x-faces and z-cell-centres, whereas (v_z) is sampled on x-cell-centres and z-faces. Normal stresses continue to be evaluated at cell centres and (sigma_{xz}) at x/z edges. Using a single coordinate pair for both velocity components introduced a half-cell phase error for nonzero vertical wavenumber. A regression test now calculates the expected (v_x) and (v_z) values analytically for a nonzero (k_z) and compares them with the initialized arrays. The oblique P-to-SV and SV-to-P diagnostics are regenerated after this correction; previous numerical values are superseded.
