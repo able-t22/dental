@@ -363,8 +363,8 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         outdir/"matched_interface",two_layer_model=True
     )
     milled_slot=run_deepwave_milled_slot_reference(outdir)
-    matched_two_face_slot=compare_staggered_solver_two_face_slot_with_deepwave(
-        outdir/"matched_two_face_slot"
+    matched_finite_slot=compare_staggered_solver_finite_slot_with_deepwave(
+        outdir/"matched_finite_slot"
     )
     report={
         "evidence_type":"synthetic external full-3D staggered-grid elastic reference suite",
@@ -373,7 +373,7 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         "normal_incidence_interface":interface,
         "traction_free_SH_surface":surface,
         "milled_slot_free_surface":milled_slot,
-        "matched_two_face_slot_wavefield_comparison":matched_two_face_slot,
+        "matched_finite_slot_wavefield_comparison":matched_finite_slot,
         "matched_homogeneous_wavefield_control":matched_homogeneous,
         "matched_two_layer_wavefield_comparison":matched_interface,
         "limitations":[
@@ -686,26 +686,26 @@ def compare_staggered_solver_wavefields_with_deepwave(
     return report
 
 
-def compare_staggered_solver_two_face_slot_with_deepwave(
+def compare_staggered_solver_finite_slot_with_deepwave(
     output_dir="deepwave_reference",
     dx_mm: float=0.5,
-    steps: int=700,
+    steps: int=500,
     dt_ns: float=10.0,
     accuracy: int=2,
     pml_width: int=8,
 ) -> dict:
-    """Compare matched initial P-packet receiver traces across a voxelised 2-D slot.
+    """Compare matched initial P-packet receiver traces across a finite 3-D voxel cavity.
 
-    The slot is extruded through z so the experiment isolates x-y corner/edge
-    scattering (including sigma_xy). The local model is periodic; the comparison
-    horizon is selected to keep outer-boundary returns away from the receivers.
+    The finite cavity exercises intersecting free faces, edges and corners in
+    all three dimensions. The local model is periodic; the comparison horizon
+    is chosen to keep outer-boundary returns away from the receivers.
     """
     try:
         import torch
         import deepwave
     except ImportError as exc:
         raise RuntimeError(
-            "Voxel-slot external comparison requires CPU PyTorch and Deepwave."
+            "Finite-cavity external comparison requires CPU PyTorch and Deepwave."
         ) from exc
 
     from .staggered_elastic_reference import (
@@ -720,11 +720,12 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
     dt = dt_ns * 1e-9
 
     # Local arrays use [x,y,z]; Deepwave arrays use [z,y,x].
-    nx, ny, nz = 144, 96, 8
-    slot_x0, slot_x1 = 55, 71
-    slot_y0, slot_y1 = 36, 60
-    source_x = 25
-    receiver_indices_x = [44, 100]
+    nx, ny, nz = 112, 72, 72
+    slot_x0, slot_x1 = 42, 54
+    slot_y0, slot_y1 = 24, 48
+    slot_z0, slot_z1 = 28, 44
+    source_x = 20
+    receiver_indices_x = [36, 67]
     cy, cz = ny // 2, nz // 2
     frequency = 300.0e3
     source_sigma = 2.5e-3
@@ -740,7 +741,7 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
     )
     local = StaggeredElasticFDTD3D(cfg)
     solid = np.ones(cfg.shape, dtype=bool)
-    solid[slot_x0:slot_x1, slot_y0:slot_y1, :] = False
+    solid[slot_x0:slot_x1, slot_y0:slot_y1, slot_z0:slot_z1] = False
     local.set_solid_mask(solid)
     init = local.initialize_plane_wave_packet(
         "P",
@@ -789,10 +790,8 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
         dtype=torch.long,
         device=device,
     )
-    # No z variation is present; rigid z boundaries avoid a thin-axis PML.
-    # PMLs on x/y absorb outgoing scattered energy in the independent solver.
-    pml = [0, pml_width, pml_width, 0, pml_width, pml_width]
-    boundary = ["rigid", "pml", "pml", "rigid", "pml", "pml"]
+    # Absorb outgoing scattered waves at all six outer faces in Deepwave.
+    pml = pml_width
     with torch.no_grad():
         out = deepwave.elastic(
             lamb_t,
@@ -804,7 +803,6 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
             nt=steps + 1,
             accuracy=accuracy,
             pml_width=pml,
-            boundary=boundary,
             surface_method="ivm",
             courant_number=cfg.cfl_target,
             backend="auto",
@@ -901,7 +899,7 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
         trace_data[f"in_repo_vx_x{index}"] = local_trace[j]
         trace_data[f"deepwave_vx_x{index}"] = deepwave_trace[j]
     pd.DataFrame(trace_data).to_csv(
-        outdir / "deepwave_two_face_slot_matched_receiver_traces.csv", index=False
+        outdir / "deepwave_finite_slot_matched_receiver_traces.csv", index=False
     )
     energy_ratio = float(np.max(local_energy) / (local_energy[0] + 1e-30))
     report = {
@@ -917,16 +915,16 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
         "deepwave_step_ratio": step_ratio,
         "steps": steps,
         "accuracy": accuracy,
-        "boundary_conditions_deepwave": boundary,
+        "boundary_conditions_deepwave": "PML on all six outer faces",
         "pml_width_deepwave": pml,
         "geometry": {
-            "type": "rectangular two-face voxel slot extruded through z",
+            "type": "finite three-dimensional rectangular voxel cavity",
             "slot_x_indices": [slot_x0, slot_x1],
             "slot_y_indices": [slot_y0, slot_y1],
-            "slot_z_indices": [0, nz],
+            "slot_z_indices": [slot_z0, slot_z1],
             "length_mm": (slot_x1 - slot_x0) * dx_mm,
             "width_mm": (slot_y1 - slot_y0) * dx_mm,
-            "extrusion_depth_mm": nz * dx_mm,
+            "height_mm": (slot_z1 - slot_z0) * dx_mm,
         },
         "source": {
             "mode": "P",
@@ -945,18 +943,18 @@ def compare_staggered_solver_two_face_slot_with_deepwave(
             else "NOT_VALIDATED: one_or_more_receiver_waveforms_disagree"
         ),
         "limitations": [
-            "The cavity is a rectangular voxel slot extruded through z; it is not a measured or curved dental milling cavity.",
+            "The cavity is a finite rectangular voxel void; it is not a measured or curved dental milling cavity.",
             "The local solver uses periodic outer boundaries while Deepwave uses PML in x/y; the comparison window ends before expected outer-boundary returns reach the receiver region.",
             "This is an identical initial-state numerical cross-check; it is not a physical experiment or crack-source validation.",
             "The local finite-difference scheme and Deepwave implementation are independent, so disagreement is a validation failure, not evidence to tune the data.",
             "No physical sensor, fixture, attenuation, grain anisotropy, or residual-stress model is included.",
         ],
     }
-    (outdir / "deepwave_two_face_slot_matched_comparison.json").write_text(
+    (outdir / "deepwave_finite_slot_matched_comparison.json").write_text(
         json.dumps(report, indent=2), encoding="utf-8"
     )
     pd.DataFrame(result_rows).to_csv(
-        outdir / "deepwave_two_face_slot_matched_metrics.csv", index=False
+        outdir / "deepwave_finite_slot_matched_metrics.csv", index=False
     )
     return report
 
