@@ -858,7 +858,8 @@ def compare_staggered_solver_finite_slot_with_deepwave(
     cp = cfg.cp_m_s
     result_rows = []
     half_window = int(round(1.25e-6 / dt))
-    max_lag = min(50, max(1, steps // 4))
+    max_lag = min(200, max(1, steps // 2))
+    max_accepted_lag_samples = 5
     for j, index in enumerate(receiver_indices_x):
         expected_arrival = abs(index - source_x) * dx / cp
         centre = int(round(expected_arrival / dt))
@@ -897,6 +898,8 @@ def compare_staggered_solver_finite_slot_with_deepwave(
             np.linalg.norm(best_a - best_b) / (np.linalg.norm(best_a) + 1e-30)
         )
         best_corr = float(correlations[best])
+        lag_at_search_boundary = bool(abs(shift) == max_lag)
+        time_aligned = bool(abs(shift) <= max_accepted_lag_samples)
         result_rows.append({
             "receiver_x_index": index,
             "receiver_x_mm": index * dx_mm,
@@ -906,12 +909,17 @@ def compare_staggered_solver_finite_slot_with_deepwave(
             "relative_l2_error": raw_l2,
             "correlation": raw_corr,
             "best_integer_lag_samples": shift,
+            "best_lag_time_ns": shift * dt * 1e9,
+            "best_lag_at_search_boundary": lag_at_search_boundary,
+            "within_accepted_timing_tolerance": time_aligned,
+            "max_accepted_lag_samples": max_accepted_lag_samples,
             "relative_l2_error_best_lag": best_l2,
             "correlation_best_lag": best_corr,
             "match_status": (
                 "good_trace_agreement"
-                if best_corr >= 0.90 and best_l2 <= 0.30
-                else "NOT_VALIDATED: waveform_mismatch"
+                if (best_corr >= 0.90 and best_l2 <= 0.30
+                    and time_aligned and not lag_at_search_boundary)
+                else "NOT_VALIDATED: waveform_or_timing_mismatch"
             ),
         })
 
