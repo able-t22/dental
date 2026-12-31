@@ -104,3 +104,17 @@ def test_collocated_and_staggered_3d_operator_dispersion_are_compared():
         assert row["collocated_vs_symbol_error"]<1e-8
         assert row["staggered_vs_symbol_error"]<1e-8, str(row)
         assert row["staggered_relative_error"]<row["collocated_relative_error"]
+
+
+
+def test_heterogeneous_interface_energy_remains_finite_and_bounded():
+    from dental_ae.elastic_interface_verification import measure_heterogeneous_energy_stability
+
+    for mode in ("P", "SV"):
+        result = measure_heterogeneous_energy_stability(
+            mode=mode, nx=96, ny=4, nz=4, dx_mm=1.0, steps=300
+        )
+        assert result["finite_energy_history"]
+        assert result["energy_min_over_initial"] > 0.0
+        assert result["energy_max_over_initial"] < 1.25
+        assert result["cfl"] < 0.5
