@@ -159,3 +159,18 @@ def test_oblique_packet_velocity_components_use_correct_staggered_z_locations():
 
     assert solver.vx[i, j, k] == pytest.approx(expected_vx, rel=1e-12, abs=1e-15)
     assert solver.vz[i, j, k] == pytest.approx(expected_vz, rel=1e-12, abs=1e-15)
+
+
+
+def test_voxelised_internal_void_enforces_zero_traction_and_bounded_energy():
+    from dental_ae.elastic_interface_verification import measure_voxel_void_scattering
+
+    result = measure_voxel_void_scattering(
+        nx=96, ny=16, nz=16, dx_mm=0.5, steps=1100
+    )
+    assert result["flat_energy_history_finite"]
+    assert result["void_energy_history_finite"]
+    assert result["void_energy_max_over_initial"] < 1.5
+    assert result["voxel_mask_surface_traction_residual"] == 0.0
+    assert np.isfinite(result["relative_receiver_trace_difference"])
+    assert result["relative_receiver_trace_difference"] > 0.02
