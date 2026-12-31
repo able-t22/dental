@@ -72,6 +72,101 @@ def measure_heterogeneous_energy_stability(
         "evidence_type":"synthetic heterogeneous two-layer energy stability diagnostic",
     }
 
+
+def measure_voxel_void_scattering(
+    nx: int=96,
+    ny: int=16,
+    nz: int=16,
+    dx_mm: float=0.5,
+    frequency_hz: float=300.0e3,
+    steps: int=1100,
+) -> dict:
+    """Compare P-packet receiver traces with and without a voxelised internal void."""
+    dx=dx_mm*1e-3
+    cfg=StaggeredConfig3D(
+        shape=(nx,ny,nz),dx_m=dx,density_kg_m3=6030.0,
+        young_modulus_pa=211.0e9,poisson_ratio=0.312,cfl_target=0.15
+    )
+    slot_x=(40,56)
+    slot_y=(4,12)
+    slot_z=(4,12)
+    source_x_index=20
+    receiver_x_index=75
+    receiver_y,receiver_z=ny//2,nz//2
+    sigma_x=3.0e-3
+
+    def run(with_void: bool):
+        solver=StaggeredElasticFDTD3D(cfg)
+        if with_void:
+            solid=np.ones(cfg.shape,dtype=bool)
+            solid[slot_x[0]:slot_x[1],slot_y[0]:slot_y[1],slot_z[0]:slot_z[1]]=False
+            solver.set_solid_mask(solid)
+        solver.initialize_plane_wave_packet(
+            "P",frequency_hz,source_x_index*dx,sigma_x,
+            kz_mode=0,amplitude_m=1.0e-9
+        )
+        initial_energy=solver.energy()
+        trace=np.empty(steps,dtype=float)
+        energy=np.empty(steps,dtype=float)
+        for n in range(steps):
+            solver.step()
+            trace[n]=solver.vx[receiver_x_index,receiver_y,receiver_z]
+            energy[n]=solver.energy()
+        return {
+            "trace":trace,
+            "energy":energy,
+            "initial_energy":initial_energy,
+            "final_energy_ratio":float(energy[-1]/(initial_energy+1e-30)),
+            "maximum_energy_ratio":float(np.max(energy)/(initial_energy+1e-30)),
+            "minimum_energy_ratio":float(np.min(energy)/(initial_energy+1e-30)),
+            "finite_energy":bool(np.isfinite(energy).all()),
+            "surface_traction_residual":solver.maximum_voxel_mask_surface_traction(),
+        }
+
+    flat=run(False)
+    void=run(True)
+    flat_trace,void_trace=flat["trace"],void["trace"]
+    difference=float(np.linalg.norm(void_trace-flat_trace)/
+                     (np.linalg.norm(flat_trace)+1e-30))
+    peak_flat=float(np.max(np.abs(flat_trace)))
+    peak_void=float(np.max(np.abs(void_trace)))
+    return {
+        "evidence_type":"synthetic in-repository voxelised internal free-surface scattering test",
+        "grid_shape":[nx,ny,nz],
+        "grid_spacing_mm":dx_mm,
+        "frequency_hz":frequency_hz,
+        "time_steps":steps,
+        "cfl":cfg.cfl_target,
+        "source_index_x":source_x_index,
+        "receiver_index_xyz":[receiver_x_index,receiver_y,receiver_z],
+        "void_slot_indices_xyz":{
+            "x":[slot_x[0],slot_x[1]],
+            "y":[slot_y[0],slot_y[1]],
+            "z":[slot_z[0],slot_z[1]],
+        },
+        "void_slot_dimensions_mm":{
+            "length":(slot_x[1]-slot_x[0])*dx_mm,
+            "width":(slot_y[1]-slot_y[0])*dx_mm,
+            "height":(slot_z[1]-slot_z[0])*dx_mm,
+        },
+        "receiver_peak_flat":peak_flat,
+        "receiver_peak_void":peak_void,
+        "void_to_flat_peak_ratio":peak_void/(peak_flat+1e-30),
+        "relative_receiver_trace_difference":difference,
+        "flat_energy_max_over_initial":flat["maximum_energy_ratio"],
+        "void_energy_max_over_initial":void["maximum_energy_ratio"],
+        "void_energy_min_over_initial":void["minimum_energy_ratio"],
+        "flat_energy_history_finite":flat["finite_energy"],
+        "void_energy_history_finite":void["finite_energy"],
+        "voxel_mask_surface_traction_residual":void["surface_traction_residual"],
+        "limitations":[
+            "The void is a rectangular staircase cavity within a homogeneous solid; it is not a measured toolpath or curved milled surface.",
+            "Normal traction is imposed by odd ghost reflection at solid/void faces; shear stress edges adjacent to void are clamped to zero.",
+            "This tests the in-repository staggered solver's voxel-mask free-boundary prototype, not the original collocated displacement solver.",
+            "No physical specimen, fracture process, sensor or fixture is represented.",
+        ],
+    }
+
 def staggered_3d_operator_checks(
     grid_spacings_mm: tuple[float,...]=(2.0,1.0,0.5),
     wavelength_mm: float=24.0
@@ -415,6 +510,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         measure_heterogeneous_energy_stability("P"),
         measure_heterogeneous_energy_stability("SV"),
     ]
+    voxel_void=measure_voxel_void_scattering()
     operator_comparison=compare_collocated_and_staggered_operators()
     oblique_p=measure_oblique_mode_conversion("P",True)
     oblique_p_control=measure_oblique_mode_conversion("P",False)
@@ -452,6 +548,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
         "free_surface_SH":free,
         "periodic_energy_stability":periodic_energy,
         "heterogeneous_interface_energy_stability":heterogeneous_energy,
+        "voxel_void_scattering":voxel_void,
         "operator_dispersion_comparison":operator_comparison,
         "oblique_P_incident":oblique_p,
         "oblique_P_homogeneous_control":oblique_p_control,
@@ -479,6 +576,7 @@ def run_3d_interface_verification(output_dir="elastic_interface_verification") -
     pd.DataFrame(rows).to_csv(out/"normal_interface_free_surface_metrics.csv",index=False)
     pd.DataFrame(mode_conversion).to_csv(out/"mode_conversion_metrics.csv",index=False)
     pd.DataFrame(heterogeneous_energy).to_csv(out/"heterogeneous_energy_metrics.csv",index=False)
+    pd.DataFrame([voxel_void]).to_csv(out/"voxel_void_scattering_metrics.csv",index=False)
     pd.DataFrame(operator_comparison).to_csv(out/"operator_dispersion_comparison.csv",index=False)
     comp_frame=pd.DataFrame(operator_comparison)
     fig,ax=plt.subplots(figsize=(8,4.5))
