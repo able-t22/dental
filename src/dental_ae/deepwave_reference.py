@@ -442,8 +442,8 @@ def staggered_receiver_index_to_deepwave(
 def compare_staggered_solver_wavefields_with_deepwave(
     output_dir="deepwave_reference",
     nx: int=128,
-    ny: int=24,
-    nz: int=24,
+    ny: int=16,
+    nz: int=16,
     dx_mm: float=0.5,
     steps: int=6400,
     accuracy: int=2,
