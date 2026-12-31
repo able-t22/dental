@@ -151,3 +151,5 @@ The external suite also passes a common initial two-layer P/SV wavefield to both
 The matched solver comparison explicitly re-indexes x-face velocity and x-oriented shear-stress arrays to reconcile the different integer-origin convention of the two staggered grids; P and SV receiver indices are adjusted according to their component locations. This mapping has a dedicated unit test.
 
 The in-repository interface report now records discrete energy histories for both P- and SV-wave packets in the **heterogeneous two-layer model**. These are separate from the homogeneous periodic and free-surface energy checks; all three are reported in the JSON output and `heterogeneous_energy_metrics.csv`.
+
+The staggered packet initializer also uses component-specific coordinates for oblique waves: (v_x) is evaluated at x-face/z-cell-centre locations and (v_z) at x-cell-centre/z-face locations. A regression test checks both component samples against the analytic packet phase for nonzero (k_z). The P-to-SV and SV-to-P energy proxies are therefore regenerated with the corrected oblique initialization; older plots should be treated as superseded.
