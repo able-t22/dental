@@ -162,6 +162,43 @@ def test_oblique_packet_velocity_components_use_correct_staggered_z_locations():
 
 
 
+def test_voxelised_corner_operator_satisfies_discrete_power_identity():
+    cfg=StaggeredConfig3D(shape=(16,12,10),dx_m=0.5e-3,cfl_target=0.05)
+    solver=StaggeredElasticFDTD3D(cfg)
+    solid=np.ones(cfg.shape,dtype=bool)
+    solid[5:10,3:9,2:8]=False
+    solver.set_solid_mask(solid)
+    rng=np.random.default_rng(271828)
+    solver.vx[:]=rng.normal(size=cfg.shape)
+    solver.vy[:]=rng.normal(size=cfg.shape)
+    solver.vz[:]=rng.normal(size=cfg.shape)
+    solver.sxx[:]=rng.normal(size=cfg.shape)*solid
+    solver.syy[:]=rng.normal(size=cfg.shape)*solid
+    solver.szz[:]=rng.normal(size=cfg.shape)*solid
+    solver.sxy[:]=rng.normal(size=cfg.shape)*solver.solid_edge_xy
+    solver.sxz[:]=rng.normal(size=cfg.shape)*solver.solid_edge_xz
+    solver.syz[:]=rng.normal(size=cfg.shape)*solver.solid_edge_yz
+    solver.vx[~solver.solid_face_x]=0.0
+    solver.vy[~solver.solid_face_y]=0.0
+    solver.vz[~solver.solid_face_z]=0.0
+    result=solver.discrete_power_balance()
+    assert result["relative_power_balance_residual"] < 1e-12, str(result)
+
+
+@pytest.mark.parametrize("geometry",["two_face_slot","finite_slot"])
+def test_intersecting_voxel_free_surfaces_remain_energy_stable(geometry):
+    from dental_ae.elastic_interface_verification import measure_voxel_void_scattering
+
+    result=measure_voxel_void_scattering(
+        nx=96,ny=16,nz=16,dx_mm=0.5,steps=3300,geometry=geometry
+    )
+    assert result["flat_energy_history_finite"]
+    assert result["void_energy_history_finite"]
+    assert result["void_energy_max_over_initial"] < 1.5, str(result["void_energy_checkpoints"])
+    assert result["voxel_mask_surface_traction_residual"] == 0.0
+    assert np.isfinite(result["relative_receiver_trace_difference"])
+
+
 def test_voxelised_internal_free_surface_planar_slab_is_stable():
     from dental_ae.elastic_interface_verification import measure_voxel_void_scattering
 
