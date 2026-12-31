@@ -161,3 +161,5 @@ The state-transfer helper now re-indexes all six staggered velocity/shear compon
 After correcting the oblique initial velocity locations, the two-material 3-D conversion pilot produced interface-to-homogeneous-control ratios of 2.64 (P→SV proxy) and 2.70 (SV→P proxy). The report labels these as divergence/curl field-energy proxies, not modal energy-flux coefficients.
 
 Matched Deepwave receiver coordinates are also component-specific: P comparison uses the (v_x) receiver shifted along x, while SV comparison uses the (v_z) receiver shifted along z. The helper is covered by regression tests so the receiver samples are taken at the same physical staggered coordinate.
+
+For matched wavefield comparison, the in-repository solver now advances at Deepwave's reported internal time step and records after the same number of internal substeps per output sample. This avoids comparing a single local update against a Deepwave output sample that represents multiple internal updates. The JSON records both internal and output timesteps separately.
