@@ -400,3 +400,7 @@ The state-transfer map is component-wise in all three dimensions: (v_x), (v_y), 
 ### 14.9 Corrected oblique conversion pilot results
 
 The first CI run after correcting the oblique velocity-component staggering completed with 37 tests passing. In the 3-D two-layer pilot, the P-incidence converted-SV divergence/curl proxy was 0.027664 in the interface case versus 0.010497 in the homogeneous control (ratio 2.64). For SV incidence, the converted-P proxy was 0.016495 versus 0.006117 (ratio 2.70). The experiment therefore shows increased converted-mode field content in both directions for this configuration. These are not Zoeppritz amplitude or energy-flux coefficients: the metric is formed from spatial sums of squared divergence and curl fields in finite windows. It should be treated as qualitative numerical evidence pending component-wise receiver decomposition and an external oblique-interface comparison.
+
+### 15.7 Component-specific receiver coordinates
+
+Because the Deepwave velocity fields are offset half a cell along their own component axes, matched receiver locations must follow the recorded component. The P run reads (v_x), so its Deepwave x index is shifted one integer cell relative to the local negative-face convention. The SV run reads (v_z), so it shifts the Deepwave z index instead; its x index remains unchanged. This mapping is implemented in `staggered_receiver_index_to_deepwave` and has explicit P/SV regression tests. This corrects receiver placement, but it does not guarantee that the solver waveforms will agree.
