@@ -159,3 +159,5 @@ The optional Deepwave suite now also includes a finite-width rectangular milled-
 The state-transfer helper now re-indexes all six staggered velocity/shear components across x, y and z face locations, not only the x-oriented fields. A 3-D array-ramp test verifies each component mapping and zero-fills unused terminal face planes.
 
 After correcting the oblique initial velocity locations, the two-material 3-D conversion pilot produced interface-to-homogeneous-control ratios of 2.64 (P→SV proxy) and 2.70 (SV→P proxy). The report labels these as divergence/curl field-energy proxies, not modal energy-flux coefficients.
+
+Matched Deepwave receiver coordinates are also component-specific: P comparison uses the (v_x) receiver shifted along x, while SV comparison uses the (v_z) receiver shifted along z. The helper is covered by regression tests so the receiver samples are taken at the same physical staggered coordinate.
