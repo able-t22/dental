@@ -363,6 +363,9 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         outdir/"matched_interface",two_layer_model=True
     )
     milled_slot=run_deepwave_milled_slot_reference(outdir)
+    matched_two_face_slot=compare_staggered_solver_two_face_slot_with_deepwave(
+        outdir/"matched_two_face_slot"
+    )
     report={
         "evidence_type":"synthetic external full-3D staggered-grid elastic reference suite",
         "third_party_solver":"Deepwave",
@@ -370,6 +373,7 @@ def run_deepwave_reference_suite(output_dir="deepwave_reference", **kwargs) -> d
         "normal_incidence_interface":interface,
         "traction_free_SH_surface":surface,
         "milled_slot_free_surface":milled_slot,
+        "matched_two_face_slot_wavefield_comparison":matched_two_face_slot,
         "matched_homogeneous_wavefield_control":matched_homogeneous,
         "matched_two_layer_wavefield_comparison":matched_interface,
         "limitations":[
@@ -679,6 +683,281 @@ def compare_staggered_solver_wavefields_with_deepwave(
         json.dumps(report,indent=2),encoding="utf-8"
     )
     pd.DataFrame(result_rows).to_csv(outdir/"deepwave_matched_wavefield_metrics.csv",index=False)
+    return report
+
+
+def compare_staggered_solver_two_face_slot_with_deepwave(
+    output_dir="deepwave_reference",
+    dx_mm: float=0.5,
+    steps: int=700,
+    dt_ns: float=10.0,
+    accuracy: int=2,
+    pml_width: int=8,
+) -> dict:
+    """Compare matched initial P-packet receiver traces across a voxelised 2-D slot.
+
+    The slot is extruded through z so the experiment isolates x-y corner/edge
+    scattering (including sigma_xy). The local model is periodic; the comparison
+    horizon is selected to keep outer-boundary returns away from the receivers.
+    """
+    try:
+        import torch
+        import deepwave
+    except ImportError as exc:
+        raise RuntimeError(
+            "Voxel-slot external comparison requires CPU PyTorch and Deepwave."
+        ) from exc
+
+    from .staggered_elastic_reference import (
+        StaggeredConfig3D, StaggeredElasticFDTD3D
+    )
+
+    if steps < 200 or dx_mm <= 0 or dt_ns <= 0 or accuracy not in (2, 4, 6, 8):
+        raise ValueError("Invalid voxel-slot comparison settings")
+    torch.set_num_threads(max(1, min(4, torch.get_num_threads())))
+    device = torch.device("cpu")
+    dx = dx_mm * 1e-3
+    dt = dt_ns * 1e-9
+
+    # Local arrays use [x,y,z]; Deepwave arrays use [z,y,x].
+    nx, ny, nz = 144, 96, 8
+    slot_x0, slot_x1 = 55, 71
+    slot_y0, slot_y1 = 36, 60
+    source_x = 25
+    receiver_indices_x = [44, 100]
+    cy, cz = ny // 2, nz // 2
+    frequency = 300.0e3
+    source_sigma = 2.5e-3
+
+    rho1, lam1, mu1 = _materials()[0]
+    cfg = StaggeredConfig3D(
+        shape=(nx, ny, nz),
+        dx_m=dx,
+        density_kg_m3=rho1,
+        young_modulus_pa=211.0e9,
+        poisson_ratio=0.312,
+        cfl_target=0.25,
+    )
+    local = StaggeredElasticFDTD3D(cfg)
+    solid = np.ones(cfg.shape, dtype=bool)
+    solid[slot_x0:slot_x1, slot_y0:slot_y1, :] = False
+    local.set_solid_mask(solid)
+    init = local.initialize_plane_wave_packet(
+        "P",
+        frequency,
+        source_x * dx,
+        source_sigma,
+        kz_mode=0,
+        amplitude_m=1.0e-9,
+    )
+
+    initial_state = {
+        "vx_0": local.vx.transpose(2, 1, 0).copy(),
+        "vy_0": local.vy.transpose(2, 1, 0).copy(),
+        "vz_0": local.vz.transpose(2, 1, 0).copy(),
+        "sigmaxx_0": local.sxx.transpose(2, 1, 0).copy(),
+        "sigmayy_0": local.syy.transpose(2, 1, 0).copy(),
+        "sigmazz_0": local.szz.transpose(2, 1, 0).copy(),
+        "sigmaxy_0": local.sxy.transpose(2, 1, 0).copy(),
+        "sigmaxz_0": local.sxz.transpose(2, 1, 0).copy(),
+        "sigmayz_0": local.syz.transpose(2, 1, 0).copy(),
+    }
+    initial_state = align_inrepo_staggered_state_to_deepwave(initial_state)
+
+    solid_zyx = solid.transpose(2, 1, 0)
+    material_lam = local.lam.transpose(2, 1, 0).copy()
+    material_mu = local.mu.transpose(2, 1, 0).copy()
+    material_buoyancy = np.zeros_like(material_lam)
+    material_buoyancy[solid_zyx] = 1.0 / rho1
+    material_lam[~solid_zyx] = 0.0
+    material_mu[~solid_zyx] = 0.0
+
+    tensor_state = {
+        name: torch.as_tensor(value[None, :, :, :], dtype=torch.float32, device=device)
+        for name, value in initial_state.items()
+    }
+    lamb_t = torch.as_tensor(material_lam, dtype=torch.float32, device=device)
+    mu_t = torch.as_tensor(material_mu, dtype=torch.float32, device=device)
+    buoyancy_t = torch.as_tensor(material_buoyancy, dtype=torch.float32, device=device)
+
+    receiver_zyx = [
+        staggered_receiver_index_to_deepwave("P", (cz, cy, x))
+        for x in receiver_indices_x
+    ]
+    loc = torch.as_tensor(
+        np.asarray(receiver_zyx, dtype=np.int64)[None, :, :],
+        dtype=torch.long,
+        device=device,
+    )
+    # No z variation is present; rigid z boundaries avoid a thin-axis PML.
+    # PMLs on x/y absorb outgoing scattered energy in the independent solver.
+    pml = [0, pml_width, pml_width, 0, pml_width, pml_width]
+    boundary = ["rigid", "pml", "pml", "rigid", "pml", "pml"]
+    with torch.no_grad():
+        out = deepwave.elastic(
+            lamb_t,
+            mu_t,
+            buoyancy_t,
+            dx,
+            dt,
+            initial_state=tensor_state,
+            nt=steps + 1,
+            accuracy=accuracy,
+            pml_width=pml,
+            boundary=boundary,
+            surface_method="ivm",
+            courant_number=cfg.cfl_target,
+            backend="auto",
+            check_output_finite=True,
+            receiver_locations_x=loc,
+        )
+    deepwave_trace = (
+        out.receiver_amplitudes_x.detach().cpu().numpy()[0, :, 1:steps + 1]
+    )
+
+    # Advance the in-repository solver at Deepwave's actual internal time step.
+    internal_dt = float(out.info.internal_dt)
+    step_ratio = int(out.info.step_ratio)
+    local.dt = internal_dt
+    local.actual_cfl = local.max_cp * local.dt * np.sqrt(3.0) / local.dx
+    local_trace = np.empty((len(receiver_indices_x), steps), dtype=float)
+    local_energy = np.empty(steps, dtype=float)
+    output_index = 0
+    for n in range(steps * step_ratio):
+        local.step()
+        if (n + 1) % step_ratio == 0:
+            local_trace[:, output_index] = [
+                local.vx[x, cy, cz] for x in receiver_indices_x
+            ]
+            local_energy[output_index] = local.energy()
+            output_index += 1
+    if output_index != steps:
+        raise RuntimeError("Local slot trace did not produce the expected samples")
+
+    cp = cfg.cp_m_s
+    result_rows = []
+    half_window = int(round(1.25e-6 / dt))
+    max_lag = min(50, max(1, steps // 4))
+    for j, index in enumerate(receiver_indices_x):
+        expected_arrival = abs(index - source_x) * dx / cp
+        centre = int(round(expected_arrival / dt))
+        lo = max(0, centre - half_window)
+        hi = min(steps, centre + half_window)
+        a = local_trace[j, lo:hi]
+        b = deepwave_trace[j, lo:hi]
+        raw_l2 = float(np.linalg.norm(a - b) / (np.linalg.norm(a) + 1e-30))
+        raw_corr = (
+            float(np.corrcoef(a, b)[0, 1])
+            if len(a) > 5 and np.std(a) > 0 and np.std(b) > 0 else 0.0
+        )
+        lag_values = np.arange(-max_lag, max_lag + 1)
+        correlations = []
+        for shift in lag_values:
+            if shift < 0:
+                aa, bb = a[-shift:], b[:len(b) + shift]
+            elif shift > 0:
+                aa, bb = a[:len(a) - shift], b[shift:]
+            else:
+                aa, bb = a, b
+            correlations.append(
+                float(np.corrcoef(aa, bb)[0, 1])
+                if len(aa) > 5 and np.std(aa) > 0 and np.std(bb) > 0
+                else np.nan
+            )
+        best = int(np.nanargmax(correlations))
+        shift = int(lag_values[best])
+        if shift < 0:
+            best_a, best_b = a[-shift:], b[:len(b) + shift]
+        elif shift > 0:
+            best_a, best_b = a[:len(a) - shift], b[shift:]
+        else:
+            best_a, best_b = a, b
+        best_l2 = float(
+            np.linalg.norm(best_a - best_b) / (np.linalg.norm(best_a) + 1e-30)
+        )
+        best_corr = float(correlations[best])
+        result_rows.append({
+            "receiver_x_index": index,
+            "receiver_x_mm": index * dx_mm,
+            "expected_direct_arrival_us": expected_arrival * 1e6,
+            "window_start_us": lo * dt * 1e6,
+            "window_end_us": hi * dt * 1e6,
+            "relative_l2_error": raw_l2,
+            "correlation": raw_corr,
+            "best_integer_lag_samples": shift,
+            "relative_l2_error_best_lag": best_l2,
+            "correlation_best_lag": best_corr,
+            "match_status": (
+                "good_trace_agreement"
+                if best_corr >= 0.90 and best_l2 <= 0.30
+                else "NOT_VALIDATED: waveform_mismatch"
+            ),
+        })
+
+    outdir = Path(output_dir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    trace_data = {"time_us": np.arange(steps) * dt * 1e6}
+    for j, index in enumerate(receiver_indices_x):
+        trace_data[f"in_repo_vx_x{index}"] = local_trace[j]
+        trace_data[f"deepwave_vx_x{index}"] = deepwave_trace[j]
+    pd.DataFrame(trace_data).to_csv(
+        outdir / "deepwave_two_face_slot_matched_receiver_traces.csv", index=False
+    )
+    energy_ratio = float(np.max(local_energy) / (local_energy[0] + 1e-30))
+    report = {
+        "evidence_type": "synthetic matched-initial-wavefield receiver comparison",
+        "external_solver": "Deepwave elastic()",
+        "external_solver_version": getattr(deepwave, "__version__", "unknown"),
+        "grid_order_local": "[x,y,z]",
+        "grid_order_deepwave": "[z,y,x]",
+        "grid_shape_xyz": [nx, ny, nz],
+        "grid_spacing_mm": dx_mm,
+        "requested_output_dt_ns": dt_ns,
+        "deepwave_internal_dt_ns": internal_dt * 1e9,
+        "deepwave_step_ratio": step_ratio,
+        "steps": steps,
+        "accuracy": accuracy,
+        "boundary_conditions_deepwave": boundary,
+        "pml_width_deepwave": pml,
+        "geometry": {
+            "type": "rectangular two-face voxel slot extruded through z",
+            "slot_x_indices": [slot_x0, slot_x1],
+            "slot_y_indices": [slot_y0, slot_y1],
+            "slot_z_indices": [0, nz],
+            "length_mm": (slot_x1 - slot_x0) * dx_mm,
+            "width_mm": (slot_y1 - slot_y0) * dx_mm,
+            "extrusion_depth_mm": nz * dx_mm,
+        },
+        "source": {
+            "mode": "P",
+            "x_index": source_x,
+            "y_index": cy,
+            "z_index": cz,
+            "frequency_hz": frequency,
+            "initialisation": init,
+        },
+        "receiver_rows": result_rows,
+        "local_energy_max_over_initial": energy_ratio,
+        "local_energy_finite": bool(np.isfinite(local_energy).all()),
+        "overall_waveform_match_status": (
+            "agreement_on_all_receivers"
+            if all(row["match_status"] == "good_trace_agreement" for row in result_rows)
+            else "NOT_VALIDATED: one_or_more_receiver_waveforms_disagree"
+        ),
+        "limitations": [
+            "The cavity is a rectangular voxel slot extruded through z; it is not a measured or curved dental milling cavity.",
+            "The local solver uses periodic outer boundaries while Deepwave uses PML in x/y; the comparison window ends before expected outer-boundary returns reach the receiver region.",
+            "This is an identical initial-state numerical cross-check; it is not a physical experiment or crack-source validation.",
+            "The local finite-difference scheme and Deepwave implementation are independent, so disagreement is a validation failure, not evidence to tune the data.",
+            "No physical sensor, fixture, attenuation, grain anisotropy, or residual-stress model is included.",
+        ],
+    }
+    (outdir / "deepwave_two_face_slot_matched_comparison.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
+    pd.DataFrame(result_rows).to_csv(
+        outdir / "deepwave_two_face_slot_matched_metrics.csv", index=False
+    )
     return report
 
 
